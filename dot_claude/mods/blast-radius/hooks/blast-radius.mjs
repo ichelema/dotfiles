@@ -33,8 +33,9 @@ let isInteractive = true;
 // session.start adds HOME's absolute forms (E:/… and /e/… on MSYS2) and
 // CLAUDE_CODE_TMPDIR, where the scratchpads live when it is set elsewhere.
 const tmpPrefixes = ["~/.claude/tmp/", "$HOME/.claude/tmp/", "${HOME}/.claude/tmp/"];
-// rm of .review-tmp/ inside a review worktree runs without a hold: Trinity's
-// reviewer (3_independent-review.md) deletes it before `git worktree remove`.
+// rm of .review-tmp/ inside a review worktree runs without a hold: the session
+// that launched Trinity's reviewer deletes it before `git worktree remove`
+// (3_independent-review.md, 4_review-fix-loop.md, issue-cycle.md).
 const REVIEW_TMP = /(^|\/)\.claude\/worktrees\/review\+[^/]+\/\.review-tmp(\/|$)/;
 let isCaseless = false; // Windows paths: HOME may come lowercased (e:\msys64\home\sphynx)
 

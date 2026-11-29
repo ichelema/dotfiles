@@ -67,7 +67,8 @@ test('CLAUDE_CODE_TMPDIR set to / exempts nothing', async ($, on) => {
   expect(r).toMatchObject({ deny: expect.stringContaining('needs a person') })
 })
 
-// Trinity's reviewer deletes its scratch folder before `git worktree remove`.
+// The session that launched Trinity's reviewer deletes the reviewer's scratch
+// folder before `git worktree remove`.
 test('rm of .review-tmp inside a review worktree runs, nothing else does', async ($, on) => {
   on('session.start', () => ({ cwd: '/w' }) as never)
   on('env.get', (_, e) => ({ value: e.name === 'HOME' ? 'e:\\msys64\\home\\sphynx' : undefined }) as never)
