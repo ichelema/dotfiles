@@ -27,6 +27,12 @@ git fetch --quiet && git rev-list --left-right --count HEAD...@{u} | awk '{print
 git fetch --quiet && git diff --stat HEAD...@{u}
 ```
 
+# Allinea il branch al remoto solo se basta un fast-forward
+; --ff-only  si ferma con un errore se i branch divergono, non crea commit di merge
+```sh
+git pull --ff-only
+```
+
 % git
 
 # Stato sintetico con branch e avanti/indietro
