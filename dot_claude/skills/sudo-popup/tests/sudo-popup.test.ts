@@ -22,6 +22,9 @@ test('la password scritta nel prompt è mascherata e arriva a sudo', async ($, o
   on('process.run', (_, e) => {
     const script = e.argv[2] ?? ''
 
+    if (script.includes('sudo -n')) {
+      return { value: { ...DONE, exitCode: 1 } }
+    }
     if (script.includes('until')) {
       waiterStarted()
 
@@ -77,6 +80,26 @@ test('la password scritta nel prompt è mascherata e arriva a sudo', async ($, o
   expect(ran).toBe('sudo -A pacman -Syu && sudo -A true')
 
   expect((await type(edit('', 0, 0, 'ciao'))).text).toBe('ciao')
+})
+
+test('con la cache di sudo valida il comando passa senza popup', async ($, on) => {
+  const scripts: string[] = []
+  let ran = ''
+  on('process.run', (_, e) => {
+    scripts.push(e.argv[2] ?? '')
+
+    return { value: DONE }
+  })
+  on('tool.call', { tool: 'Bash' }, (_, e) => {
+    ran = e.command
+
+    return { result: {} } as never
+  })
+
+  await $.tool.call({ tool: 'Bash', command: 'sudo pacman -Syu' })
+  expect(ran).toBe('sudo pacman -Syu')
+  expect(scripts.some(s => s.includes('sudo -n true'))).toBe(true)
+  expect(scripts.some(s => s.includes('until'))).toBe(false)
 })
 
 test('un comando senza sudo passa senza popup', async ($, on) => {

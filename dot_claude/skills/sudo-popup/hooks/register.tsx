@@ -23,6 +23,9 @@ const WAIT =
   'until [ -e "$f" ] || [ -e "$f.cancel" ]; do sleep 0.1; done; [ -e "$f" ]'
 const SAVE = 'umask 077; cat > "$f.tmp" && mv "$f.tmp" "$f"'
 const CANCEL = ': > "$f.cancel"'
+// Con timestamp_type=global la cache di sudo vale anche per i processi della
+// mod: se è ancora valida la password non serve e il popup non si apre.
+const CACHED = 'sudo -n true 2>/dev/null'
 
 export const register: Register = on => {
   // Mai in $.state: resta solo in questa variabile fino all'invio.
@@ -39,6 +42,13 @@ export const register: Register = on => {
 
     try {
       await sh($, CLEAR)
+      const isCached = await sh($, CACHED).then(
+        ran => ran.exitCode === 0,
+        () => false,
+      )
+      if (isCached) {
+        return await next(e)
+      }
       // La password si scrive nella barra del prompt: la bozza che c'era
       // viene messa da parte e rimessa dopo.
       const draft = (await $.prompt.read()).text
