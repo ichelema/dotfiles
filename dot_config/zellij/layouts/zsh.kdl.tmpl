@@ -20,8 +20,8 @@ layout {
             pane size=36 borderless=true {
                 plugin location="radar"
             }
-            // mini rail (4 colonne): parte collassata, Alt+. → a → b la alterna con la rail piena
-            pane size=4 borderless=false {
+            // mini rail (5 colonne, l'ultima per il bordo │ del plugin): parte collassata, Alt+. → a → b la alterna con la rail piena
+            pane size=5 borderless=true {
                 plugin location="radar" {
                     mini true
                 }
@@ -35,11 +35,11 @@ layout {
         //     plugin location="zellij:tab-bar"
         // }
         pane split_direction="vertical" {
-            pane size=36 borderless=false {
+            pane size=36 borderless=true {
                 plugin location="radar"
             }
-            // mini rail (4 colonne): parte collassata, Alt+. → a → b la alterna con la rail piena
-            pane size=4 borderless=true {
+            // mini rail (5 colonne, l'ultima per il bordo │ del plugin): parte collassata, Alt+. → a → b la alterna con la rail piena
+            pane size=5 borderless=true {
                 plugin location="radar" {
                     mini true
                 }
