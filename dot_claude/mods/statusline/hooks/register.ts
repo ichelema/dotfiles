@@ -129,7 +129,10 @@ export const line = (d: Data, now: number) => {
     out.push(s)
   }
 
-  out.push(limit('5h', d.rateLimits.find(l => l.kind === 'five_hour'), false))
+  // Il piano Ultra non ha la finestra di 5 ore: se la lettura ha altri limiti ma non questo, il
+  // segmento non serve. Prima della prima lettura resta "5h -", come per gli altri piani.
+  const fiveHour = d.rateLimits.find(l => l.kind === 'five_hour')
+  if (fiveHour || d.rateLimits.length === 0) out.push(limit('5h', fiveHour, false))
   out.push(limit('7d', d.rateLimits.find(l => l.kind === 'seven_day'), true))
   return out.join(SEP)
 }

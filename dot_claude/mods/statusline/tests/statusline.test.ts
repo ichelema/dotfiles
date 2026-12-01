@@ -69,6 +69,15 @@ test('senza cache: niente segmento cache', async () => {
   expect(out).toBe('Opus 5.5 Medium | repo | 0/200k (0%) | 5h - | 7d -')
 })
 
+test('senza finestra di 5 ore (piano Ultra) mostra solo il limite di 7 giorni', async () => {
+  const resets = new Date(NOW + 72 * 3_600_000)
+  const base = { model: 'Opus 5.5', modelId: '', fast: false, cwd: '/home/x/repo', tokens: 0, window: 200_000, cacheRead: 0, cacheCreate: 0 }
+  const out = plain(line({ ...base, rateLimits: [{ kind: 'seven_day', percentUsed: 2, resetsAt: resets.toISOString() }] }, NOW))
+  expect(out).not.toContain('5h')
+  expect(out).toContain('| 7d 2% @')
+  expect(plain(line({ ...base, rateLimits: [] }, NOW))).toContain('| 5h - | 7d -')
+})
+
 test('a SessionStart scrive la riga con i dati della sessione', async ($, on) => {
   const files: Record<string, string> = {
     'AI/Repo/.git/HEAD': 'ref: refs/heads/feat/x\n',
