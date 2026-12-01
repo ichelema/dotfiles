@@ -133,7 +133,7 @@
     ],
     "defaultMode": "auto"
   },
-  "model": {{ if eq .chezmoi.os "linux" }}"opus"{{ else }}"opus[1m]"{{ end }},
+  "model": "fable",
 {{- if index . "vps" }}
   "hooks": {
     "SessionStart": [{ "hooks": [{ "type": "command", "command": "~/.claude/hooks/kitty-status.sh" }] }],
