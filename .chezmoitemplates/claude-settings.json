@@ -2,6 +2,7 @@
   "cleanupPeriodDays": 60,
   "syncClaudeAiSkills": false,
   "promptSuggestionEnabled": false,
+  "autoMemoryEnabled": false,
   "env": {
     "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "70",
     "CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT": "1",
