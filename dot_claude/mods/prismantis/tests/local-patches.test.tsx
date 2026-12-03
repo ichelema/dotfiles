@@ -423,7 +423,9 @@ for (const surface of ['terminal', 'desktop'] as const) test(`lists get no copy 
   const ui = await $.ui.mount({ ...hoverMount('| a |\n|---|\n| 1 |\n\n```\nx\n```\n\n- y\n\n> z\n\n> [!NOTE]\n> w\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\nplain'), surface })
   const marks = withParents((await ui.drawn()) as MarkNode).filter(({ node }) => node.type === 'Text' && shownText(node) === '⧉')
   expect(marks).toHaveLength(6)
-  for (const { node } of marks) expect(node.props?.dimColor).toBe(true)
+  // #646: on desktop the ⧉ of a block takes a muted tint of the reply ink instead of dimColor
+  const inked = (parent?: MarkNode) => surface === 'desktop' && !parent?.hover?.scope?.endsWith(':reply')
+  for (const { node, parent } of marks) expect(inked(parent) ? typeof node.props?.color : node.props?.dimColor).toBe(inked(parent) ? 'string' : true)
   const blocks = marks.map(({ parent }) => parent!).filter(box => !box.hover?.scope?.endsWith(':reply'))
   expect(blocks).toHaveLength(5)
   for (const box of blocks) expect({ scoped: box.hover?.scope !== undefined, flows: box.props?.position !== 'absolute' }).toEqual({ scoped: true, flows: true })

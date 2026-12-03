@@ -31,6 +31,7 @@ export type Clock = 'off' | '24h' | '12h'
 
 export type Style = {
   theme: Theme
+  ownColors?: readonly string[]
   background?: string
   desktopColors: DesktopColors
   headingStyle: 'bold' | 'underline' | 'uppercase' | 'banner'
@@ -65,15 +66,18 @@ export type Style = {
   pressPreview?: boolean
   diffStyle: 'card' | 'full' | 'marks' | 'bar'
   diffLayout?: 'auto' | 'split' | 'unified' // local: blocchi ```diff affiancati, vedi hooks/diffsplit.tsx
+  shellEdits: 'list' | 'diffs'
   codeStyle: 'plain' | 'framed' | 'filled' | 'card'
   planStyle: 'off' | 'bare' | 'card'
   scriptStyle: 'frame' | 'rail' | 'bar' | 'chip'
   pieStyle: 'round' | 'bars'
+  imageRows: number
   highlightNumbers: boolean
   surfaces?: RenderSurface[]
   maxColumns?: number // local: larghezza massima del testo, vedi renderBlocks
   promptMaxColumns?: number // local: larghezza massima del riquadro di promptStyle framed
   highlightPaths: boolean
+  highlightOutput: boolean
   fullPaths: boolean
   mermaid: boolean
   mermaidAscii: boolean
@@ -100,6 +104,7 @@ export type Style = {
   // local: testo di un `code`/path -> href vscode://file/ (hooks/filelink.ts)
   editorPaths?: Map<string, string>
   diagramHints: boolean
+  diagramHintsWhen: 'every' | 'once'
   issueHint: boolean
   keyPointHint: boolean
   rtl: 'auto' | Terminal | 'off'
@@ -150,6 +155,7 @@ export const resolveStyle = (options: PluginOptions): Style => {
 
   return {
     theme: { ...base, ...fromFields },
+    ownColors: Object.keys(fromFields),
     ...(PRESET_BACKGROUNDS[preset] ? { background: PRESET_BACKGROUNDS[preset] } : {}),
     desktopColors: pick(options.desktopColors, ['off', 'match'] as const, 'off'),
     headingStyle: pick(options.headingStyle, ['bold', 'underline', 'uppercase', 'banner'] as const, 'banner'),
@@ -178,15 +184,18 @@ export const resolveStyle = (options: PluginOptions): Style => {
     unreadPrompts: options.unreadPrompts === true,
     diffStyle: pick(options.diffStyle, ['card', 'full', 'marks', 'bar'] as const, 'card'),
     diffLayout: pick(options.diffLayout, ['auto', 'split', 'unified'] as const, 'auto'), // local: diffLayout
+    shellEdits: pick(options.shellEdits, ['list', 'diffs'] as const, 'list'),
     codeStyle: pick(options.codeStyle, ['plain', 'framed', 'filled', 'card'] as const, 'plain'),
     planStyle: pick(options.planStyle, ['off', 'bare', 'card'] as const, 'off'),
     scriptStyle: pick(options.scriptStyle, ['frame', 'rail', 'bar', 'chip'] as const, 'frame'),
     pieStyle: pick(options.pieStyle, ['round', 'bars'] as const, 'round'),
+    imageRows: { small: 20, medium: 40, large: 60 }[pick(options.imageSize, ['small', 'medium', 'large'] as const, 'small')],
     highlightNumbers: options.highlightNumbers !== false,
     surfaces: surfacesOf(options.surfaces),
     maxColumns: maxColumnsOf(options.maxColumns),
     promptMaxColumns: maxColumnsOf(options.promptMaxColumns),
     highlightPaths: options.highlightPaths !== false,
+    highlightOutput: options.highlightOutput === true,
     fullPaths: options.fullPaths === true,
     mermaid: options.mermaid !== false,
     mermaidAscii: options.mermaidAscii === true,
@@ -205,6 +214,7 @@ export const resolveStyle = (options: PluginOptions): Style => {
     pathLinks: false,
     hyperlinks: false,
     diagramHints: options.diagramHints !== false && options.mermaid !== false,
+    diagramHintsWhen: pick(options.diagramHintsWhen, ['every', 'once'] as const, 'every'),
     // local: issueHint tolto per scelta, sempre spento; da non reimplementare (vedi register.tsx hintsFor e UPSTREAM)
     issueHint: false,
     keyPointHint: options.keyPointHint === true,

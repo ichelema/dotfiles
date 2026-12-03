@@ -12,7 +12,7 @@ import { FIGURE_HINT } from './figure'
 import { drawDiagrams } from './mermaid'
 import { drawDiffs } from './diffsplit' // local: diffLayout
 import type { CallWatch, CopyButton, DrawPaste, Drawn, Fold, Hues, Script, TerminalEnv } from './render'
-import { MARK, SCRIPT_SHOW, SCRIPT_TOOL, bashEdits, chipLabel, drawScript, dropRunning, scriptChip, lineCount, drawMath, drawsHyperlinks, editNotes, fileRoot, hasShellOutput, instanceKey, isPlan, isReadOnlyCall, leftToEngine, markerRoom, mirrored, noteTip, pasteLang, pathsToProbe, planBlock, planRoom, toolPathsToProbe, remember, rememberCall, renderBashEdits, renderBlocks, renderDiffCard, renderExpandedCall, renderFailure, renderPlan, renderPlanHead, renderReply, renderShellResult, renderToolGroup, renderToolRow, renderTurnDuration, swapTurnLine, renderUserPrompt, promptSource, replyRoom, replyStyleFor, scriptLines, takesClickableMarks, takesEditorLinks, takesHttpLinks, takesMonoText, watchCalls, withoutBashEdits } from './render'
+import { MARK, SCRIPT_SHOW, SCRIPT_TOOL, bashEdits, chipLabel, drawScript, dropRunning, scriptChip, lineCount, drawMath, drawsHyperlinks, editNotes, fileRoot, hasShellOutput, instanceKey, isPlan, isReadOnlyCall, leftToEngine, markerRoom, mirrored, noteTip, pasteLang, pathsToProbe, planBlock, drawsOwnFill, planRoom, toolPathsToProbe, remember, rememberCall, renderBashEdits, renderBlocks, renderDiffCard, renderExpandedCall, renderFailure, renderPlan, renderPlanHead, renderReply, renderShellResult, renderToolGroup, renderToolText, renderToolRow, renderTurnDuration, swapTurnLine, renderUserPrompt, promptSource, replyRoom, replyStyleFor, scriptLines, takesClickableMarks, takesEditorLinks, takesHttpLinks, takesMonoText, watchCalls, withoutBashEdits } from './render'
 import type { SetupStep } from './help'
 import { ESSENTIAL_STEPS, HINT, ISSUE_HINT, KEY_POINT_HINT, NARROW_PANE, narrowHint, SETUP_DONE, SETUP_ESSENTIALS_DONE, SETUP_MORE, SETUP_PANE_KEYS, SETUP_PANE_OPENED, THEME_PREVIEW, findSetup, helpText, languageShowcase, rtlShowcaseText, setupParts, setupSteps, setupText, showcaseText } from './help'
 import { PRESET_NAMES } from './presets'
@@ -397,8 +397,14 @@ const forgetMisses = (checks: PathChecks, call: Record<string, unknown>) => {
   else for (let at = path; at.includes('/'); at = at.slice(0, at.lastIndexOf('/'))) checks.asked.delete(at)
 }
 
+const statTarget = (path: string, isWsl: boolean): string => {
+  const drive = isWsl ? /^([a-z]):\/(.*)$/i.exec(path) : null
+  return drive ? `/mnt/${drive[1]!.toLowerCase()}/${drive[2]}` : path
+}
+
 const statPaths = async ($: EngineInterface, paths: string[]): Promise<void> => {
-  const kinds = await Promise.all(paths.map(path => $.fs.stat(path).then(stat => stat.kind, () => 'other')))
+  const isWsl = (await $.env.get('WSL_DISTRO_NAME')) !== undefined
+  const kinds = await Promise.all(paths.map(path => $.fs.stat(statTarget(path, isWsl)).then(stat => stat.kind, () => 'other')))
   const hits = paths.flatMap((path, i) => (kinds[i] === 'dir' ? [path, `${path}/`] : kinds[i] === 'file' ? [path] : []))
   if (hits.length) await persist($, () => update($, foundPaths, list => [...list, ...hits].slice(-MAX_FOUND)))
 }
@@ -517,17 +523,13 @@ const copyNow = async ($: EngineInterface, style: Style, content: string, surfac
 
 const copyButton = ($: EngineInterface, el: ReturnType<EngineInterface['ui']['resolve']>, style: Style) => (text: string | (() => string), key: string, label = '⧉ copy', rich?: (() => string) | 'png', hues?: () => Hues) => {
   const copied = (surface: RenderSurface) => lastCopy(() => copyNow($, style, typeof text === 'function' ? text() : text, surface, rich, hues?.()))
-  return style.copyButtons && offers(style, rich) ? (
-    <el.Button
-      key={key}
-      {...(style.copyButtonStyle === 'dim' ? { plain: true as const, dimColor: true } : { variant: 'primary' as const })}
-      label={label}
-      onPress={async press => {
-        const said = await copied(press.surface).catch(() => 'Copy failed')
-        if (said) $.ui.toast(said)
-      }}
-    />
-  ) : null
+  if (!style.copyButtons || !offers(style, rich)) return null
+  const onPress = async (press: { surface: RenderSurface }) => {
+    const said = await copied(press.surface).catch(() => 'Copy failed')
+    if (said) $.ui.toast(said)
+  }
+  const look = style.copyButtonStyle === 'dim' && !drawsOwnFill(style) ? { plain: true as const, dimColor: true } : { variant: 'primary' as const }
+  return <el.Button key={key} {...look} label={label} onPress={onPress} />
 }
 
 const drawMarkdown = ($: EngineInterface, el: ReturnType<EngineInterface['ui']['resolve']>, style: Style, blocks: ReturnType<typeof parse>, columns: number, math: Map<number, Typeset> = new Map(), pictures: Map<number, Picture> = new Map(), reply?: string, open?: string[], notes?: { id: string; press: boolean }, planMath?: Map<number, Typeset>): RenderElement[] => {
@@ -541,7 +543,7 @@ const drawMarkdown = ($: EngineInterface, el: ReturnType<EngineInterface['ui']['
       if (picked) drawn.set(i, { element: <Image key={`b${i}`} source={{ png: picked.picture.png }} columns={picked.fit.columns} rows={picked.fit.rows} alt={formula.tex} /> })
     }
     for (const [i, picture] of pictures) {
-      const fit = fitImage(picture, columns)
+      const fit = fitImage(picture, columns, style.imageRows)
       drawn.set(i, { element: <Image key={`b${i}`} source={{ png: picture.png }} columns={fit.columns} rows={fit.rows} alt={picture.alt} /> })
     }
   }
@@ -811,6 +813,23 @@ const diffSample = (el: ReturnType<EngineInterface['ui']['resolve']>, style: Sty
   <el.Box key={`${id}d`} flexDirection="column">{renderDiffCard(el, style, SETUP_EDIT, () => null, id, columns)}</el.Box>,
 ]
 
+const SETUP_SHELL_EDITS = {
+  files: [
+    { filePath: 'src/config.ts', hunks: [{ oldStart: 12, oldLines: 4, newStart: 12, newLines: 4, lines: [' export const config = {', '-  retries: 3,', '+  retries: 5,', '   verbose: false,'] }] },
+    { filePath: 'src/client.ts', hunks: [{ oldStart: 40, oldLines: 2, newStart: 40, newLines: 2, lines: ['-  const retries = 3', '+  const retries = config.retries'] }] },
+  ],
+  moreFiles: 1,
+  changedFiles: ['src/config.ts', 'src/client.ts', 'tests/config.test.ts'],
+}
+
+const shellEditsSample = (el: ReturnType<EngineInterface['ui']['resolve']>, style: Style, id: string, columns: number): RenderElement[] => {
+  const edits = bashEdits({ bashEditDiff: SETUP_SHELL_EDITS })
+  return [
+    <el.Box key={`${id}r`}>{renderToolRow(el, style, { tool: 'Bash', input: { command: 'git merge --ff-only origin/main' }, isRunning: false, isErrored: false, isInterrupted: false }, columns)}</el.Box>,
+    ...(edits ? [<el.Box key={`${id}d`} flexDirection="column">{renderBashEdits(el, style, edits, () => null, id, false, [], columns)}</el.Box>] : []),
+  ]
+}
+
 type SetupView = { el: ReturnType<EngineInterface['ui']['resolve']>; base: Style; options: PluginOptions; at: number; step: SetupStep; current: string; columns: number; rows: number; pick: (value: string) => void }
 
 const shownRows = (text: string, columns: number) => textRows(text.replace(/`/g, ''), columns)
@@ -855,6 +874,7 @@ const drawSetup = ($: EngineInterface, el: ReturnType<EngineInterface['ui']['res
     toolStyle: (style, value, id) => value === 'hide' ? [md(style, 'Reading the config.', `${id}s`)] : [md({ ...style, narration: style.toolStyle === 'tree-bold' }, 'Reading the config.', `${id}s`), <el.Box key={id}>{renderToolRow(el, style, { tool: 'Read', input: { file_path: 'src/config.ts' }, isRunning: false, isErrored: false, isInterrupted: false }, columns)}</el.Box>],
     toolOutput: (style, value, id) => toolOutputSample(el, style, value, id, columns),
     diffStyle: (style, _, id) => diffSample(el, style, id, columns),
+    shellEdits: (style, _, id) => shellEditsSample(el, style, id, columns),
     copyButtonStyle: (style, value, id) => copySample(el, style, value, id, columns),
     clock: (style, value, id) => clockSample(el, style, value, id, columns),
     replyStyle: (style, _, id) => replySample($, el, style, id, columns),
@@ -869,11 +889,27 @@ const drawSetup = ($: EngineInterface, el: ReturnType<EngineInterface['ui']['res
   return [...(found.before ? [md(base, found.before, 'before')] : []), md(base, found.parts.head, 'head'), ...picks, md(base, found.parts.tail, 'tail')]
 }
 
+type DiagramState = { width: string | undefined; math: string | undefined }
+
+const diagramState = (latex: LatexSession, pane?: number): DiagramState => ({
+  width: pane !== undefined && pane < NARROW_PANE ? narrowHint(pane) : undefined,
+  math: latex.ready && !latex.stopped ? LATEX_HINT : undefined,
+})
+
+const changedHint = (previous: string | undefined, current: string | undefined, cleared: string): string[] =>
+  previous === current ? [] : [current ?? cleared]
+
+const diagramNotes = (previous: DiagramState | undefined, current: DiagramState): string[] => [
+  ...(previous ? [] : [HINT, FIGURE_HINT]),
+  ...changedHint(previous?.width, current.width, 'The terminal pane is wide again. The earlier narrow-pane guidance no longer applies.'),
+  ...changedHint(previous?.math, current.math, 'LaTeX image rendering is unavailable now. Write math as plain text or Unicode.'),
+]
+
 // local: issueHint (upstream 0.28.0, #203) è tolto per scelta: il modello non deve mai proporre segnalazioni
 // di bug a prismantis. NON reimplementarlo nei merge futuri, in nessuna forma (vedi UPSTREAM e il test
-// "issueHint: tolto" in tests/local-patches.test.tsx).
-const hintsFor = (style: Style, latex: LatexSession, pane?: number): string[] => [
-  ...(style.diagramHints ? [HINT, FIGURE_HINT, ...(pane !== undefined && pane < NARROW_PANE ? [narrowHint(pane)] : []), ...(latex.ready && !latex.stopped ? [LATEX_HINT] : [])] : []),
+// "issueHint: tolto" in tests/local-patches.test.tsx). Per questo hintsFor non ha il parametro `nth`.
+const hintsFor = (style: Style, previous: DiagramState | undefined, current: DiagramState): string[] => [
+  ...(style.diagramHints ? diagramNotes(style.diagramHintsWhen === 'once' ? previous : undefined, current) : []),
   ...(style.keyPointHint ? [KEY_POINT_HINT] : []),
 ]
 
@@ -902,6 +938,12 @@ const planRow = async ($: EngineInterface, e: RenderInput<'ToolResult'>, style: 
   return <el.Box flexDirection="column" rowGap={1}>{renderPlanHead(el, drawn, found.filePath)}{body}</el.Box>
 }
 
+const tintedResult = async <T,>($: EngineInterface, e: RenderInput<'ToolResult'>, style: Style, engine: () => T | Promise<T>): Promise<RenderElement | T> => {
+  if (!style.highlightOutput || e.props.isErrored) return engine()
+  await locate($, style)
+  return renderToolText($.ui.resolve(e), style, e.props.tool, e.props.output, expandedRow(e.props), e.viewport?.columns) ?? engine()
+}
+
 const localeOf = async ($: EngineInterface, asked?: string): Promise<string> => asked ?? (await $.env.get('LC_ALL').catch(() => undefined)) ?? (await $.env.get('LANG').catch(() => undefined)) ?? ''
 
 export const register: Register = (on, options) => {
@@ -914,6 +956,7 @@ export const register: Register = (on, options) => {
   const parsed = new Map<string, ReturnType<typeof parse>>()
   const parseCached = (text: string, cache = parsed, limit?: number) => remember(cache, text, () => parse(text, { numbers: style.highlightNumbers, paths: style.highlightPaths }), limit)
   const shared = new Map<string, ReturnType<typeof parse>>()
+  let hintSession: { sent?: DiagramState } = {}
   let pane: number | undefined
   const latex: LatexSession = { style, color: ratexColor(style.theme.diagramText ?? style.theme.codeText ?? '#808080'), pending: new Set(), wanted: new Set(), batch: [], queue: Promise.resolve() }
   const picked: Picked = { theme: firstTheme, options, latex }
@@ -1038,7 +1081,7 @@ export const register: Register = (on, options) => {
         const drawn = renderBashEdits(el, forSurface(cards(), e, await linkReach($, probes, style)), edits, folder($, el, await read($, unfolded), (await linkReach($, probes, style)).marks, style.folds === 'open'), e.props.tool_use_id, above !== null, notes, e.viewport?.columns)
         return above === null ? drawn : <el.Box flexDirection="column">{above}{drawn}</el.Box>
       }
-      if (!quietRow(expandedRow(e.props))) return next(e)
+      if (!quietRow(expandedRow(e.props))) return tintedResult($, e, style, () => next(e))
       await locate($, style)
       const el = $.ui.resolve(e)
       const shell = e.props.tool === 'Bash' || e.props.tool === 'PowerShell'
@@ -1046,7 +1089,7 @@ export const register: Register = (on, options) => {
       if (shell && (out.backgroundTaskId || out.isImage || out.interrupted)) return next(e)
       if (e.props.isErrored) return renderFailure(el, style, e.props.output) ?? next(e)
       if (rowOnly(e.props.tool_use_id)) return <el.Box />
-      return shell ? renderShellResult(el, style, e.props.output) : next(e)
+      return shell ? renderShellResult(el, style, e.props.output) : tintedResult($, e, style, () => next(e))
     })
   }
 
@@ -1125,14 +1168,6 @@ export const register: Register = (on, options) => {
     hinted = latexHinted = keyPointHinted = false
     narrowHinted = undefined
   }
-  on('session.end', (_, e, next) => {
-    forgetHints()
-    return next(e)
-  })
-  on('session.compact', (_, e, next) => {
-    if (!e.agentId) forgetHints()
-    return next(e)
-  })
   on('turn.start', async (_$, e, next) => {
     if ((e as { agentId?: string }).agentId === undefined) startTurn(blinker, promptKey(e.text))
     return next(e)
@@ -1146,6 +1181,22 @@ export const register: Register = (on, options) => {
     }
   })
 
+  // local: forgetHints sta negli stessi gestori di hintSession (#641), un evento non si registra due volte
+  on('session.compact', async (_, e, next) => {
+    const result = await next(e)
+    if (e.agentId === undefined && e.trigger !== 'precompute' && !('skip' in (result ?? {}))) {
+      hintSession = {}
+      forgetHints()
+    }
+    return result
+  })
+
+  on('session.end', async (_, e, next) => {
+    hintSession = {}
+    forgetHints()
+    return next(e)
+  })
+
   on('prompt.submit', async ($, e, next) => {
     forgetFiles() // local: un file creato nel frattempo diventa cliccabile
     await markUnread($, style, e, blinker)
@@ -1156,14 +1207,20 @@ export const register: Register = (on, options) => {
     await probe($, style, probes)
     if (!takesHint(e.origin) || (style.surfaces && !(await drawsWhereAsked($, e.origin, style.surfaces)))) return next(e)
     if (style.diagramHints) void latexEngine($, latex)
+    const session = hintSession
+    const current = diagramState(latex, pane)
     // local: ISSUE_HINT non esce mai, anche se un merge futuro lo rimette in hintsFor (issueHint tolto, da non reimplementare)
     const narrow = pane === undefined ? undefined : narrowHint(pane)
-    const hints = hintsFor(style, latex, pane).filter(h => h !== ISSUE_HINT && (h === HINT || h === FIGURE_HINT ? !hinted : h === LATEX_HINT ? !latexHinted : h === KEY_POINT_HINT ? !keyPointHinted : h === narrow ? pane !== narrowHinted : true))
+    const hints = hintsFor(style, session.sent, current).filter(h => h !== ISSUE_HINT && (h === HINT || h === FIGURE_HINT ? !hinted : h === LATEX_HINT ? !latexHinted : h === KEY_POINT_HINT ? !keyPointHinted : h === narrow ? pane !== narrowHinted : true))
+    const result = await next(hints.length ? { ...e, context: [...(e.context ?? []), ...hints] } : e)
+    if (result.drop !== undefined) return result
+    // local: le note contano come inviate solo se il prompt arriva al modello, come session.sent di #641
     if (hints.includes(HINT)) hinted = true
     if (hints.includes(LATEX_HINT)) latexHinted = true
     if (hints.includes(KEY_POINT_HINT)) keyPointHinted = true
     if (narrow !== undefined && hints.includes(narrow)) narrowHinted = pane
-    return hints.length ? next({ ...e, context: [...(e.context ?? []), ...hints] }) : next(e)
+    session.sent = current
+    return result
   })
 
   let landing = ''
