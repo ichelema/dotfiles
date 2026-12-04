@@ -45,12 +45,15 @@ type Chunk = { kind: 'text' | 'thinking'; index: number; text: string }
 const ERR = (text: string) => `[gpt-bridge] ${text}`
 const EMPTY = /^\s*(\{\s*\})?\s*$/ // argomenti assenti: '' oppure '{}'
 
-// Override per chiamata: riga `[gpt-model: claude-gpt-…]`, `[gpt-model: claude-gemini-…]` o
-// `[gpt-model: claude-deepseek-…]` nel prompt del subagente (il tool Agent accetta solo alias Claude in
-// `model`). Solo alias claude-gpt-*, claude-gemini-* e claude-deepseek-*: un alias inesistente dà un
-// errore LiteLLM visibile, mai un ripiego su Claude.
-// Cercata in tutto il primo messaggio, che può portare anche promemoria del motore oltre al prompt.
-const OVERRIDE = /^\s*\[gpt-model:\s*(claude-(?:gpt|gemini|deepseek)-[\w.-]+)\s*\]/m
+// Override per chiamata: riga `[gpt-model: <alias>]` nel prompt del subagente (il tool Agent accetta solo
+// alias Claude in `model`). Alias validi: quelli di GET /v1/models del proxy, letti a inizio sessione, tolti
+// gli alias Claude che i launcher usano per rimappare i modelli. Proxy irraggiungibile: vale ogni claude-*
+// non Claude, e un alias inesistente dà un errore LiteLLM visibile. Un alias non valido ferma il passo con
+// un errore visibile, mai un ripiego su Claude o sul modello predefinito.
+// Cercata in tutto il primo messaggio, che può portare anche promemoria del motore oltre al prompt; solo
+// caratteri da alias, così il segnaposto `[gpt-model: <alias LiteLLM>]` delle istruzioni non conta.
+const OVERRIDE = /^\s*\[gpt-model:\s*([\w.-]+)\s*\]/m
+const CLAUDE = /^claude-(?:opus|sonnet|haiku|fable)(?:-|$)/
 const HINT = ' Per un altro modello o effort metti nel prompt la riga [gpt-model: <alias LiteLLM>], es. [gpt-model: claude-gpt-6-2-astra-high], per Gemini 4 Neon [gpt-model: claude-gemini-4-neon] o, per DeepSeek Flash, [gpt-model: claude-deepseek-flash].'
 const promptText = (m: any): string =>
   typeof m?.content === 'string' ? m.content
@@ -88,12 +91,19 @@ const parseFrontmatter = (text: string) => {
 export const register: Register = on => {
   let key = ''
   let curl = 'curl'
+  let aliases: string[] | null = null // alias per l'override; null: lista non letta
 
   on('session.start', async ($, e, next) => {
     key = (await $.process.run(['bash', '-c', 'cat ~/.litellm/master-key.txt'])).stdout.trim()
     // Su Windows il curl nativo parte in 54 ms contro i 156 ms del build MSYS; su Linux `curl` dal PATH.
     const root = await $.env.get('SystemRoot')
     if (root) curl = `${root}\\System32\\curl.exe`
+    try {
+      const r = await $.process.run([curl, '-sS', '-m', '5', '-H', `x-litellm-api-key: Bearer ${key}`, `${LITELLM}/v1/models`])
+      const ids: unknown[] = JSON.parse(r.stdout).data.map((m: any) => m.id)
+      const list = ids.filter((id): id is string => typeof id === 'string' && id.startsWith('claude-') && !CLAUDE.test(id))
+      aliases = list.length ? list : null
+    } catch { aliases = null }
     await $.agent.register({
       name: 'worker',
       description: 'Subagente generico su GPT-6.2 Sol (xhigh) via LiteLLM: secondo parere indipendente, review avversaria, analisi e implementazione con un modello non-Claude.' + HINT,
@@ -187,7 +197,14 @@ export const register: Register = on => {
       // Riassunto del ragionamento in streaming (chunk `thinking` nel pannello). Con `thinking` nella
       // richiesta LiteLLM ignora il reasoning_effort della config: l'effort va ripetuto qui, letto dal
       // suffisso dell'alias (claude-gpt-…-xhigh). Suffisso sconosciuto: niente thinking, resta la config.
-      const model = OVERRIDE.exec(promptText(messages[0]))?.[1] ?? e.model
+      const wanted = OVERRIDE.exec(promptText(messages[0]))?.[1]
+      if (wanted && !(aliases ? aliases.includes(wanted) : wanted.startsWith('claude-') && !CLAUDE.test(wanted))) {
+        const m = ERR(`alias "${wanted}" non valido per [gpt-model: …]. ${aliases ? `Alias disponibili: ${aliases.join(', ')}.` : 'Serve un alias LiteLLM claude-* non Claude (lista del proxy non letta a inizio sessione).'}`)
+        yield { kind: 'text', index: 0, text: m }
+        yield { kind: 'stop', stopReason: 'end_turn', usage }
+        return { turnId: e.turnId, index: e.index, answer: m, toolUses, stopReason: 'end_turn', usage }
+      }
+      const model = wanted ?? e.model
       const effort = model.split('-').pop() ?? ''
       const think = ['low', 'medium', 'high', 'xhigh', 'max'].includes(effort) ? { thinking: { type: 'adaptive', summary: 'detailed' }, output_config: { effort } } : {}
       // Affinità di cache: il provider chatgpt di LiteLLM manda al backend l'header `session_id` preso da

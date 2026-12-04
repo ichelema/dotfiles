@@ -128,14 +128,69 @@ test('unisce i messaggi assistant consecutivi del transcript (DeepSeek risponde 
   expect(transcript[1]!.content).toHaveLength(1) // il transcript del motore resta intatto
 })
 
+// Avvia la sessione con `models` come risposta di GET /v1/models (null: proxy irraggiungibile), poi lancia
+// un passo con `text` come prompt. Restituisce la richiesta a LiteLLM (undefined se non partita) e il passo.
+const stepAfterStart = async ($: any, on: any, models: string[] | null, text: string) => {
+  let sent: any
+  on('env.get', () => ({ value: undefined }) as never)
+  on('process.run', (_: unknown, e: any) => {
+    if (String(e.argv.at(-1)).endsWith('/v1/models')) return { value: models ? { exitCode: 0, stdout: JSON.stringify({ data: models.map(id => ({ id })) }), stderr: '' } : { exitCode: 7, stdout: '', stderr: 'Connection refused' } } as never
+    return { value: { exitCode: 0, stdout: 'sk-test', stderr: '' } } as never
+  })
+  on('agent.register', () => ({ value: {} }) as never)
+  on('session.start', async (_: unknown, e: any) => ({ cwd: e.cwd }) as never)
+  on('agent.list', () => agent('gpt-bridge:worker'))
+  on('session.messages', () => ({ value: [{ role: 'user', content: text }] }) as never)
+  on('session.cwd', () => ({ value: 'E:/wd' }) as never)
+  on('process.spawn', async function* (_: unknown, e: any) {
+    sent = JSON.parse(e.input!)
+    yield { stream: 'stdout', text: SSE }
+    return { value: { code: 0, signal: null } }
+  })
+  on('turn.step', async function* () { throw new Error('non deve arrivare al motore') })
+  await $.session.start({ cwd: 'E:/wd' } as never)
+  const { chunks, r } = await drain($.turn.step(step as never))
+  return { sent, chunks, r }
+}
+const PROXY = ['claude-gpt-6-2-sol-xhigh', 'claude-kimi-k3-high', 'claude-deepseek-flash', 'claude-opus', 'claude-fable']
+
+test('con la lista del proxy accetta un alias presente senza prefisso noto (claude-kimi-*)', async ($, on) => {
+  const { sent } = await stepAfterStart($, on, PROXY, '[gpt-model: claude-kimi-k3-high]\nAnalizza.')
+  expect(sent.model).toBe('claude-kimi-k3-high')
+  expect(sent.output_config).toEqual({ effort: 'high' })
+})
+
 // Un test per alias: `on(...)` si può registrare una sola volta per test.
-for (const alias of ['fable', 'claude-opus', 'claude-gemini', 'claude-deepseek']) {
-  test(`[gpt-model: ${alias}] con un alias non claude-gpt-*, claude-gemini-* né claude-deepseek-* viene ignorato`, async ($, on) => {
-    const sent = await sentFor($, on, `[gpt-model: ${alias}]\nAnalizza.`)
-    expect(sent.model).toBe('claude-gpt-6-2-sol-xhigh')
-    expect(sent.output_config).toEqual({ effort: 'xhigh' })
+for (const alias of ['claude-gemini-4-neon', 'claude-opus', 'fable']) {
+  test(`con la lista del proxy [gpt-model: ${alias}] (assente o alias Claude) ferma il passo con un errore visibile`, async ($, on) => {
+    const { sent, chunks, r } = await stepAfterStart($, on, PROXY, `[gpt-model: ${alias}]\nAnalizza.`)
+    expect(sent).toBeUndefined() // nessuna chiamata a LiteLLM
+    expect(chunks.map(c => c.kind)).toEqual(['text', 'stop'])
+    expect(r.answer).toContain(`[gpt-bridge] alias "${alias}" non valido`)
+    expect(r.answer).toContain('claude-kimi-k3-high, claude-deepseek-flash') // alias disponibili, senza gli alias Claude
+    expect(r.answer).not.toContain('claude-opus,')
+    expect(r.stopReason).toBe('end_turn')
   })
 }
+
+test('proxy irraggiungibile a inizio sessione: vale ogni claude-* non Claude', async ($, on) => {
+  const { sent } = await stepAfterStart($, on, null, '[gpt-model: claude-kimi-k3-low]\nAnalizza.')
+  expect(sent.model).toBe('claude-kimi-k3-low')
+})
+
+for (const alias of ['fable', 'claude-opus', 'claude-sonnet-5']) {
+  test(`proxy irraggiungibile: [gpt-model: ${alias}] ferma il passo con un errore visibile`, async ($, on) => {
+    const { sent, r } = await stepAfterStart($, on, null, `[gpt-model: ${alias}]\nAnalizza.`)
+    expect(sent).toBeUndefined()
+    expect(r.answer).toContain(`[gpt-bridge] alias "${alias}" non valido`)
+    expect(r.answer).toContain('lista del proxy non letta')
+  })
+}
+
+test('il segnaposto [gpt-model: <alias LiteLLM>] delle istruzioni non è un override', async ($, on) => {
+  const sent = await sentFor($, on, '[gpt-model: <alias LiteLLM>]\nAnalizza.')
+  expect(sent.model).toBe('claude-gpt-6-2-sol-xhigh')
+})
 
 test('manda a GPT un tool MCP solo se la sessione lo ha', async ($, on) => {
   on('tool.list', () => ({ value: [{ name: 'Read', description: '', mcp: false }, { name: 'mcp__context7__query-docs', description: '', mcp: true }] }) as never)
