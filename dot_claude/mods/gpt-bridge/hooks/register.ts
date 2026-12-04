@@ -45,16 +45,19 @@ type Chunk = { kind: 'text' | 'thinking'; index: number; text: string }
 const ERR = (text: string) => `[gpt-bridge] ${text}`
 const EMPTY = /^\s*(\{\s*\})?\s*$/ // argomenti assenti: '' oppure '{}'
 
-// Override per chiamata: riga `[gpt-model: <alias>]` nel prompt del subagente (il tool Agent accetta solo
+// Override per chiamata: riga `[litellm-model: <alias>]` nel prompt del subagente (il tool Agent accetta solo
 // alias Claude in `model`). Alias validi: quelli di GET /v1/models del proxy, letti a inizio sessione, tolti
 // gli alias Claude che i launcher usano per rimappare i modelli. Proxy irraggiungibile: vale ogni claude-*
 // non Claude, e un alias inesistente dà un errore LiteLLM visibile. Un alias non valido ferma il passo con
 // un errore visibile, mai un ripiego su Claude o sul modello predefinito.
 // Cercata in tutto il primo messaggio, che può portare anche promemoria del motore oltre al prompt; solo
-// caratteri da alias, così il segnaposto `[gpt-model: <alias LiteLLM>]` delle istruzioni non conta.
-const OVERRIDE = /^\s*\[gpt-model:\s*([\w.-]+)\s*\]/m
+// caratteri da alias, così il segnaposto `[litellm-model: <alias LiteLLM>]` delle istruzioni non conta.
+const OVERRIDE = /^\s*\[litellm-model:\s*([\w.-]+)\s*\]/m
+// Vecchio nome della riga: errore visibile invece di un override ignorato in silenzio (le sessioni aperte
+// prima del cambio hanno ancora le istruzioni con [gpt-model: …]).
+const RENAMED = /^\s*\[gpt-model:\s*([\w.-]+)\s*\]/m
 const CLAUDE = /^claude-(?:opus|sonnet|haiku|fable)(?:-|$)/
-const HINT = ' Per un altro modello o effort metti nel prompt la riga [gpt-model: <alias LiteLLM>], es. [gpt-model: claude-gpt-6-2-astra-high], per Gemini 4 Neon [gpt-model: claude-gemini-4-neon] o, per DeepSeek Flash, [gpt-model: claude-deepseek-flash].'
+const HINT = ' Per un altro modello o effort metti nel prompt la riga [litellm-model: <alias LiteLLM>], es. [litellm-model: claude-gpt-6-2-astra-high], per Gemini 4 Neon [litellm-model: claude-gemini-4-neon] o, per DeepSeek Flash, [litellm-model: claude-deepseek-flash].'
 const promptText = (m: any): string =>
   typeof m?.content === 'string' ? m.content
     : (Array.isArray(m?.content) ? m.content : []).filter((b: any) => b?.type === 'text').map((b: any) => b.text).join('\n')
@@ -111,7 +114,7 @@ export const register: Register = on => {
       model: MODEL,
       tools: DEFAULT,
     })
-    // Agenti Trinity con `gpt-model:` nel frontmatter → gemello gpt-bridge:<nome>: stesso prompt,
+    // Agenti Trinity con `litellm-model:` nel frontmatter → gemello gpt-bridge:<nome>: stesso prompt,
     // descrizione e tool, modello GPT (l'effort viene dal suffisso dell'alias, es. -sol-xhigh).
     // Tool senza schema nella mod (MCP fuori da TOOLS) vengono scartati: GPT non potrebbe chiamarli.
     const dir = await $.env.get('TRINITY_PLUGIN_DIR')
@@ -121,7 +124,7 @@ export const register: Register = on => {
         const nl = chunk.indexOf('\n')
         const name = chunk.slice(0, nl).trim()
         const { fields, body } = parseFrontmatter(chunk.slice(nl + 1))
-        const model = fields['gpt-model']
+        const model = fields['litellm-model']
         if (!model) continue
         const wanted = fields.tools ? fields.tools.split(',').map(s => s.trim()) : DEFAULT
         const tools = TOOLS.map(t => t.name).filter(t => wanted.includes(t) || t === 'SubagentHandback')
@@ -197,9 +200,13 @@ export const register: Register = on => {
       // Riassunto del ragionamento in streaming (chunk `thinking` nel pannello). Con `thinking` nella
       // richiesta LiteLLM ignora il reasoning_effort della config: l'effort va ripetuto qui, letto dal
       // suffisso dell'alias (claude-gpt-…-xhigh). Suffisso sconosciuto: niente thinking, resta la config.
-      const wanted = OVERRIDE.exec(promptText(messages[0]))?.[1]
-      if (wanted && !(aliases ? aliases.includes(wanted) : wanted.startsWith('claude-') && !CLAUDE.test(wanted))) {
-        const m = ERR(`alias "${wanted}" non valido per [gpt-model: …]. ${aliases ? `Alias disponibili: ${aliases.join(', ')}.` : 'Serve un alias LiteLLM claude-* non Claude (lista del proxy non letta a inizio sessione).'}`)
+      const first = promptText(messages[0])
+      const wanted = OVERRIDE.exec(first)?.[1]
+      const renamed = !wanted && RENAMED.exec(first)?.[1]
+      const invalid = wanted && !(aliases ? aliases.includes(wanted) : wanted.startsWith('claude-') && !CLAUDE.test(wanted))
+      if (renamed || invalid) {
+        const m = ERR(renamed ? `la riga [gpt-model: …] ora si chiama [litellm-model: …]: riscrivi il prompt con [litellm-model: ${renamed}].`
+          : `alias "${wanted}" non valido per [litellm-model: …]. ${aliases ? `Alias disponibili: ${aliases.join(', ')}.` : 'Serve un alias LiteLLM claude-* non Claude (lista del proxy non letta a inizio sessione).'}`)
         yield { kind: 'text', index: 0, text: m }
         yield { kind: 'stop', stopReason: 'end_turn', usage }
         return { turnId: e.turnId, index: e.index, answer: m, toolUses, stopReason: 'end_turn', usage }

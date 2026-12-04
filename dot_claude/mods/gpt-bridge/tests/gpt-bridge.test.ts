@@ -82,24 +82,24 @@ const sentFor = async ($: any, on: any, content: unknown) => {
   return sent
 }
 
-test('[gpt-model: …] nel prompt cambia modello ed effort della chiamata', async ($, on) => {
+test('[litellm-model: …] nel prompt cambia modello ed effort della chiamata', async ($, on) => {
   const sent = await sentFor($, on, [
     { type: 'text', text: '<system-reminder>promemoria del motore</system-reminder>' },
-    { type: 'text', text: '[gpt-model: claude-gpt-6-2-astra-high]\nAnalizza il deadlock.' },
+    { type: 'text', text: '[litellm-model: claude-gpt-6-2-astra-high]\nAnalizza il deadlock.' },
   ])
   expect(sent.model).toBe('claude-gpt-6-2-astra-high')
   expect(sent.output_config).toEqual({ effort: 'high' })
 })
 
-test('[gpt-model: claude-gemini-…] cambia modello e, senza livello di effort nell\'alias, non manda thinking', async ($, on) => {
-  const sent = await sentFor($, on, '[gpt-model: claude-gemini-4-neon]\nAnalizza il deadlock.')
+test('[litellm-model: claude-gemini-…] cambia modello e, senza livello di effort nell\'alias, non manda thinking', async ($, on) => {
+  const sent = await sentFor($, on, '[litellm-model: claude-gemini-4-neon]\nAnalizza il deadlock.')
   expect(sent.model).toBe('claude-gemini-4-neon')
   expect(sent.thinking).toBeUndefined()
   expect(sent.output_config).toBeUndefined()
 })
 
-test('[gpt-model: claude-deepseek-…] cambia modello e, senza livello di effort nell\'alias, non manda thinking', async ($, on) => {
-  const sent = await sentFor($, on, '[gpt-model: claude-deepseek-flash]\nAnalizza il deadlock.')
+test('[litellm-model: claude-deepseek-…] cambia modello e, senza livello di effort nell\'alias, non manda thinking', async ($, on) => {
+  const sent = await sentFor($, on, '[litellm-model: claude-deepseek-flash]\nAnalizza il deadlock.')
   expect(sent.model).toBe('claude-deepseek-flash')
   expect(sent.thinking).toBeUndefined()
   expect(sent.output_config).toBeUndefined()
@@ -155,15 +155,15 @@ const stepAfterStart = async ($: any, on: any, models: string[] | null, text: st
 const PROXY = ['claude-gpt-6-2-sol-xhigh', 'claude-kimi-k3-high', 'claude-deepseek-flash', 'claude-opus', 'claude-fable']
 
 test('con la lista del proxy accetta un alias presente senza prefisso noto (claude-kimi-*)', async ($, on) => {
-  const { sent } = await stepAfterStart($, on, PROXY, '[gpt-model: claude-kimi-k3-high]\nAnalizza.')
+  const { sent } = await stepAfterStart($, on, PROXY, '[litellm-model: claude-kimi-k3-high]\nAnalizza.')
   expect(sent.model).toBe('claude-kimi-k3-high')
   expect(sent.output_config).toEqual({ effort: 'high' })
 })
 
 // Un test per alias: `on(...)` si può registrare una sola volta per test.
 for (const alias of ['claude-gemini-4-neon', 'claude-opus', 'fable']) {
-  test(`con la lista del proxy [gpt-model: ${alias}] (assente o alias Claude) ferma il passo con un errore visibile`, async ($, on) => {
-    const { sent, chunks, r } = await stepAfterStart($, on, PROXY, `[gpt-model: ${alias}]\nAnalizza.`)
+  test(`con la lista del proxy [litellm-model: ${alias}] (assente o alias Claude) ferma il passo con un errore visibile`, async ($, on) => {
+    const { sent, chunks, r } = await stepAfterStart($, on, PROXY, `[litellm-model: ${alias}]\nAnalizza.`)
     expect(sent).toBeUndefined() // nessuna chiamata a LiteLLM
     expect(chunks.map(c => c.kind)).toEqual(['text', 'stop'])
     expect(r.answer).toContain(`[gpt-bridge] alias "${alias}" non valido`)
@@ -174,21 +174,28 @@ for (const alias of ['claude-gemini-4-neon', 'claude-opus', 'fable']) {
 }
 
 test('proxy irraggiungibile a inizio sessione: vale ogni claude-* non Claude', async ($, on) => {
-  const { sent } = await stepAfterStart($, on, null, '[gpt-model: claude-kimi-k3-low]\nAnalizza.')
+  const { sent } = await stepAfterStart($, on, null, '[litellm-model: claude-kimi-k3-low]\nAnalizza.')
   expect(sent.model).toBe('claude-kimi-k3-low')
 })
 
 for (const alias of ['fable', 'claude-opus', 'claude-sonnet-5']) {
-  test(`proxy irraggiungibile: [gpt-model: ${alias}] ferma il passo con un errore visibile`, async ($, on) => {
-    const { sent, r } = await stepAfterStart($, on, null, `[gpt-model: ${alias}]\nAnalizza.`)
+  test(`proxy irraggiungibile: [litellm-model: ${alias}] ferma il passo con un errore visibile`, async ($, on) => {
+    const { sent, r } = await stepAfterStart($, on, null, `[litellm-model: ${alias}]\nAnalizza.`)
     expect(sent).toBeUndefined()
     expect(r.answer).toContain(`[gpt-bridge] alias "${alias}" non valido`)
     expect(r.answer).toContain('lista del proxy non letta')
   })
 }
 
-test('il segnaposto [gpt-model: <alias LiteLLM>] delle istruzioni non è un override', async ($, on) => {
-  const sent = await sentFor($, on, '[gpt-model: <alias LiteLLM>]\nAnalizza.')
+test('la vecchia riga [gpt-model: …] ferma il passo con un errore che indica il nuovo nome', async ($, on) => {
+  const { sent, r } = await stepAfterStart($, on, PROXY, '[gpt-model: claude-deepseek-flash]\nAnalizza.')
+  expect(sent).toBeUndefined()
+  expect(r.answer).toContain('[gpt-bridge] la riga [gpt-model: …] ora si chiama [litellm-model: …]')
+  expect(r.answer).toContain('[litellm-model: claude-deepseek-flash]')
+})
+
+test('il segnaposto [litellm-model: <alias LiteLLM>] delle istruzioni non è un override', async ($, on) => {
+  const sent = await sentFor($, on, '[litellm-model: <alias LiteLLM>]\nAnalizza.')
   expect(sent.model).toBe('claude-gpt-6-2-sol-xhigh')
 })
 
@@ -268,13 +275,13 @@ test('tool call parallele senza argomenti: ripete il passo senza streaming (Lite
   expect(r.usage?.output_tokens).toBe(7)
 })
 
-test('registra gpt-bridge:<nome> per ogni agente Trinity con gpt-model nel frontmatter', async ($, on) => {
+test('registra gpt-bridge:<nome> per ogni agente Trinity con litellm-model nel frontmatter', async ($, on) => {
   const registered: any[] = []
   on('env.get', (_, e) => ({ value: e.name === 'TRINITY_PLUGIN_DIR' ? 'E:/trinity' : undefined }) as never)
   on('process.run', (_, e) => {
     if (e.argv[0] === 'bash' && String(e.argv[2]).includes('agents/*.md')) return { value: { exitCode: 0, stderr: '', stdout: [
-      '', '===agent:reviewer', '---', 'name: reviewer', 'description: >-', '  Review avversaria', '  in sola lettura.', 'model: fable', '# commento YAML: il parser lo ignora', '# gpt-model: claude-gemini-4-neon', 'gpt-model: claude-gpt-6-2-sol-xhigh', 'tools: Read, Grep, Glob, LSP, Bash, Skill, Agent, mcp__context7__query-docs, mcp__linear__get_issue', 'color: red', '---', '', 'Sei un reviewer avversario.', '',
-      '', '===agent:deep-reasoner', '---', 'name: deep-reasoner', 'description: Analisi.', 'model: fable', 'gpt-model: claude-gpt-6-2-sol-max', 'effort: max', '---', 'Ragiona a fondo.', '',
+      '', '===agent:reviewer', '---', 'name: reviewer', 'description: >-', '  Review avversaria', '  in sola lettura.', 'model: fable', '# commento YAML: il parser lo ignora', '# litellm-model: claude-gemini-4-neon', 'litellm-model: claude-gpt-6-2-sol-xhigh', 'tools: Read, Grep, Glob, LSP, Bash, Skill, Agent, mcp__context7__query-docs, mcp__linear__get_issue', 'color: red', '---', '', 'Sei un reviewer avversario.', '',
+      '', '===agent:deep-reasoner', '---', 'name: deep-reasoner', 'description: Analisi.', 'model: fable', 'litellm-model: claude-gpt-6-2-sol-max', 'effort: max', '---', 'Ragiona a fondo.', '',
       '', '===agent:scoper', '---', 'name: scoper', 'model: haiku', '---', 'Solo Claude.',
     ].join('\n') } } as never
     return { value: { exitCode: 0, stdout: 'sk-test', stderr: '' } } as never
@@ -282,12 +289,12 @@ test('registra gpt-bridge:<nome> per ogni agente Trinity con gpt-model nel front
   on('agent.register', (_, e) => { registered.push(e); return { value: {} } as never })
   on('session.start', async (_, e) => ({ cwd: e.cwd }) as never)
   await $.session.start({ cwd: 'E:/wd' } as never)
-  expect(registered.map(a => a.name)).toEqual(['worker', 'reviewer', 'deep-reasoner']) // scoper senza gpt-model: ignorato
+  expect(registered.map(a => a.name)).toEqual(['worker', 'reviewer', 'deep-reasoner']) // scoper senza litellm-model: ignorato
   const r = registered.find(a => a.name === 'reviewer')
   expect(r.model).toBe('claude-gpt-6-2-sol-xhigh')
   expect(r.description).toContain('[GPT claude-gpt-6-2-sol-xhigh] Review avversaria in sola lettura.')
-  expect(r.description).toContain('[gpt-model: <alias LiteLLM>]') // come chiedere un altro modello
-  expect(registered.find(a => a.name === 'worker').description).toContain('[gpt-model: <alias LiteLLM>]')
+  expect(r.description).toContain('[litellm-model: <alias LiteLLM>]') // come chiedere un altro modello
+  expect(registered.find(a => a.name === 'worker').description).toContain('[litellm-model: <alias LiteLLM>]')
   expect(r.tools).toEqual(['Read', 'Grep', 'Glob', 'LSP', 'Bash', 'Skill', 'Agent', 'mcp__context7__query-docs', 'SubagentHandback']) // MCP senza schema nella mod: scartato; Agent elencato: tenuto
   expect(registered.find(a => a.name === 'worker').tools).not.toContain('Agent') // Agent solo a chi lo elenca
   expect(r.prompt).toBe('Sei un reviewer avversario.')
