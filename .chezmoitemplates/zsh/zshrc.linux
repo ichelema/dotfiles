@@ -56,9 +56,6 @@ append_path "$HOME/.local/bin"
 
 export PATH
 
-# Enable LSP for claude code
-export ENABLE_LSP_TOOL=1
-
 # ssh-agent come servizio utente systemd: la passphrase si chiede una volta per sessione
 export SSH_AUTH_SOCK="$XDG_RUNTIME_DIR/ssh-agent.socket"
 

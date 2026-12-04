@@ -191,10 +191,6 @@
     "refreshInterval": 30
   },
   "enabledPlugins": {
-    "pyright-lsp@claude-plugins-official": true,
-    "typescript-lsp@claude-plugins-official": true,
-    "ruby-lsp@claude-plugins-official": true,
-    "lua-lsp@claude-plugins-official": true,
     "prismantis@inline": true,
     "replay@inline": false,
     "filetree@claude-code-filetree": true,
