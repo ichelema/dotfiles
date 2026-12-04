@@ -98,9 +98,39 @@ test('[gpt-model: claude-gemini-…] cambia modello e, senza livello di effort n
   expect(sent.output_config).toBeUndefined()
 })
 
+test('[gpt-model: claude-deepseek-…] cambia modello e, senza livello di effort nell\'alias, non manda thinking', async ($, on) => {
+  const sent = await sentFor($, on, '[gpt-model: claude-deepseek-flash]\nAnalizza il deadlock.')
+  expect(sent.model).toBe('claude-deepseek-flash')
+  expect(sent.thinking).toBeUndefined()
+  expect(sent.output_config).toBeUndefined()
+})
+
+test('unisce i messaggi assistant consecutivi del transcript (DeepSeek risponde 400 se separati)', async ($, on) => {
+  let sent: any
+  const transcript = [
+    { role: 'user', content: 'Leggi il README.' },
+    { role: 'assistant', content: [{ type: 'text', text: 'Leggo.' }] },
+    { role: 'assistant', content: [{ type: 'tool_use', id: 'call_1', name: 'Read', input: { file_path: 'README.md' } }] },
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'call_1', content: 'ciao' }] },
+  ]
+  on('agent.list', () => agent('gpt-bridge:worker'))
+  on('session.messages', () => ({ value: transcript }) as never)
+  on('session.cwd', () => ({ value: 'E:/wd' }) as never)
+  on('process.spawn', async function* (_, e) {
+    sent = JSON.parse(e.input!)
+    yield { stream: 'stdout', text: SSE }
+    return { value: { code: 0, signal: null } }
+  })
+  on('turn.step', async function* () { throw new Error('non deve arrivare al motore') })
+  await drain($.turn.step(step as never))
+  expect(sent.messages.map((m: any) => m.role)).toEqual(['user', 'assistant', 'user'])
+  expect(sent.messages[1].content.map((b: any) => b.type)).toEqual(['text', 'tool_use'])
+  expect(transcript[1]!.content).toHaveLength(1) // il transcript del motore resta intatto
+})
+
 // Un test per alias: `on(...)` si può registrare una sola volta per test.
-for (const alias of ['fable', 'claude-opus', 'claude-gemini']) {
-  test(`[gpt-model: ${alias}] con un alias non claude-gpt-* né claude-gemini-* viene ignorato`, async ($, on) => {
+for (const alias of ['fable', 'claude-opus', 'claude-gemini', 'claude-deepseek']) {
+  test(`[gpt-model: ${alias}] con un alias non claude-gpt-*, claude-gemini-* né claude-deepseek-* viene ignorato`, async ($, on) => {
     const sent = await sentFor($, on, `[gpt-model: ${alias}]\nAnalizza.`)
     expect(sent.model).toBe('claude-gpt-6-2-sol-xhigh')
     expect(sent.output_config).toEqual({ effort: 'xhigh' })

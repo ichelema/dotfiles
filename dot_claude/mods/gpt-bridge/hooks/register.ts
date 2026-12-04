@@ -45,15 +45,28 @@ type Chunk = { kind: 'text' | 'thinking'; index: number; text: string }
 const ERR = (text: string) => `[gpt-bridge] ${text}`
 const EMPTY = /^\s*(\{\s*\})?\s*$/ // argomenti assenti: '' oppure '{}'
 
-// Override per chiamata: riga `[gpt-model: claude-gpt-…]` o `[gpt-model: claude-gemini-…]` nel prompt
-// del subagente (il tool Agent accetta solo alias Claude in `model`). Solo alias claude-gpt-* e
-// claude-gemini-*: un alias inesistente dà un errore LiteLLM visibile, mai un ripiego su Claude.
+// Override per chiamata: riga `[gpt-model: claude-gpt-…]`, `[gpt-model: claude-gemini-…]` o
+// `[gpt-model: claude-deepseek-…]` nel prompt del subagente (il tool Agent accetta solo alias Claude in
+// `model`). Solo alias claude-gpt-*, claude-gemini-* e claude-deepseek-*: un alias inesistente dà un
+// errore LiteLLM visibile, mai un ripiego su Claude.
 // Cercata in tutto il primo messaggio, che può portare anche promemoria del motore oltre al prompt.
-const OVERRIDE = /^\s*\[gpt-model:\s*(claude-(?:gpt|gemini)-[\w.-]+)\s*\]/m
-const HINT = ' Per un altro modello o effort metti nel prompt la riga [gpt-model: <alias LiteLLM>], es. [gpt-model: claude-gpt-6-2-astra-high] o, per Gemini 4 Neon, [gpt-model: claude-gemini-4-neon].'
+const OVERRIDE = /^\s*\[gpt-model:\s*(claude-(?:gpt|gemini|deepseek)-[\w.-]+)\s*\]/m
+const HINT = ' Per un altro modello o effort metti nel prompt la riga [gpt-model: <alias LiteLLM>], es. [gpt-model: claude-gpt-6-2-astra-high], per Gemini 4 Neon [gpt-model: claude-gemini-4-neon] o, per DeepSeek Flash, [gpt-model: claude-deepseek-flash].'
 const promptText = (m: any): string =>
   typeof m?.content === 'string' ? m.content
     : (Array.isArray(m?.content) ? m.content : []).filter((b: any) => b?.type === 'text').map((b: any) => b.text).join('\n')
+
+// Il transcript salva testo e tool_use dello stesso passo come messaggi assistant separati; DeepSeek
+// (reasoning sempre attivo) risponde 400 "content[].thinking … must be passed back" a due assistant
+// consecutivi senza thinking, mentre accetta lo stesso contenuto in un solo messaggio. Per l'API
+// Anthropic le due forme sono equivalenti: unisco per tutti i modelli, senza toccare gli oggetti del motore.
+const blocks = (c: any): any[] => typeof c === 'string' ? [{ type: 'text', text: c }] : Array.isArray(c) ? c : []
+const mergeAssistant = (messages: any[]) => messages.reduce((out: any[], m) => {
+  const last = out[out.length - 1]
+  if (m?.role === 'assistant' && last?.role === 'assistant') out[out.length - 1] = { ...last, content: [...blocks(last.content), ...blocks(m.content)] }
+  else out.push(m)
+  return out
+}, [])
 
 type Spec = { prompt: string; tools: string[] }
 // Agenti serviti dalla mod, per tipo: il worker interno più i gemelli letti da agents/*.md di Trinity.
@@ -180,7 +193,7 @@ export const register: Register = on => {
       // Affinità di cache: il provider chatgpt di LiteLLM manda al backend l'header `session_id` preso da
       // `litellm_session_id`; senza, usa un uuid nuovo a ogni chiamata e la cache del prefisso si perde
       // (misurato: 3 hit su 4 con la chiave, 1 su 4 senza). Un id per run del subagente.
-      const req = { model, max_tokens: 32000, system: `${spec.prompt}\n\nDirectory di lavoro: ${await $.session.cwd()}`, tools, messages, litellm_session_id: e.agentId, ...think }
+      const req = { model, max_tokens: 32000, system: `${spec.prompt}\n\nDirectory di lavoro: ${await $.session.cwd()}`, tools, messages: mergeAssistant(messages), litellm_session_id: e.agentId, ...think }
       const argv = [curl, '-sS', '-X', 'POST', `${LITELLM}/v1/messages`, '-H', 'content-type: application/json', '-H', 'anthropic-version: 2023-06-01', '-H', `x-litellm-api-key: Bearer ${key}`, '--data-binary', '@-']
       // curl via $.process.spawn perché $.http.fetch abortisce a 30 s fissi e non fa streaming;
       // spawn non ha tetto di tempo e il budget dell'hook conta solo il codice qui, non l'attesa dei pezzi.
