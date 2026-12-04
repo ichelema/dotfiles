@@ -29,7 +29,7 @@ const TOOLS = [
   // Solo per i gemelli che lo elencano in `tools:` (vedi OPT_IN): il motore lancia il subagente e
   // il suo report torna come messaggio successivo.
   { name: 'Agent', description: 'Lancia un subagente di Claude Code e ne restituisce il report. Il subagente parte senza il tuo contesto: nel prompt metti tutto ciò che gli serve. Usalo solo quando le tue istruzioni lo chiedono.', input_schema: { type: 'object', properties: { description: { type: 'string', description: 'Etichetta breve del compito (3-5 parole).' }, prompt: { type: 'string', description: 'Il compito completo per il subagente.' }, subagent_type: { type: 'string', description: 'Tipo di agente, es. trinity:reviewer.' }, model: { type: 'string', enum: ['sonnet', 'opus', 'haiku', 'fable'], description: 'Modello del subagente; assente: quello del tipo di agente.' }, effort: { type: 'string', enum: ['low', 'medium', 'high', 'xhigh', 'max'], description: 'Effort del subagente; assente: quello del tipo di agente.' } }, required: ['description', 'prompt'] } },
-  // Tool MCP (schemi da tools/list del server, ridotti): GPT li riceve solo se la sessione li ha (vedi `present`).
+  // Tool MCP (schemi da tools/list del server, ridotti): il modello li riceve solo se la sessione li ha (vedi `present`).
   { name: 'mcp__context7__resolve-library-id', description: "Context7: risolve il nome di una libreria in un ID Context7 (/org/project). Chiamalo prima di query-docs, salvo un ID già noto. Al massimo 3 chiamate per domanda.", input_schema: { type: 'object', properties: { libraryName: { type: 'string', description: "Nome ufficiale della libreria (es. 'Next.js')." }, query: { type: 'string', description: 'Cosa cercare nella documentazione; serve a ordinare i risultati. Niente dati riservati.' } }, required: ['query', 'libraryName'] } },
   { name: 'mcp__context7__query-docs', description: 'Context7: documentazione ed esempi aggiornati di una libreria, per ID Context7. Al massimo 3 chiamate per domanda.', input_schema: { type: 'object', properties: { libraryId: { type: 'string', description: "ID Context7 esatto (es. '/vercel/next.js' o '/org/project/version')." }, query: { type: 'string', description: 'Un solo concetto, specifico. Niente dati riservati.' }, language: { type: 'string', description: "Linguaggio del codice (es. 'Ruby', 'C'): ordina gli esempi in quel linguaggio." } }, required: ['libraryId', 'query'] } },
   // Il motore (2.1.295) consegna il report del subagente solo tramite questa chiamata: è l'ultima azione del run.
@@ -42,7 +42,7 @@ const DEFAULT = TOOLS.map(t => t.name).filter(t => !OPT_IN.includes(t))
 
 type Call ={ id: string; name: string; json: string }
 type Chunk = { kind: 'text' | 'thinking'; index: number; text: string }
-const ERR = (text: string) => `[gpt-bridge] ${text}`
+const ERR = (text: string) => `[litellm-bridge] ${text}`
 const EMPTY = /^\s*(\{\s*\})?\s*$/ // argomenti assenti: '' oppure '{}'
 
 // Override per chiamata: riga `[litellm-model: <alias>]` nel prompt del subagente (il tool Agent accetta solo
@@ -76,7 +76,7 @@ const mergeAssistant = (messages: any[]) => messages.reduce((out: any[], m) => {
 
 type Spec = { prompt: string; tools: string[] }
 // Agenti serviti dalla mod, per tipo: il worker interno più i gemelli letti da agents/*.md di Trinity.
-const AGENTS: Record<string, Spec> = { 'gpt-bridge:worker': { prompt: PROMPT, tools: DEFAULT } }
+const AGENTS: Record<string, Spec> = { 'litellm-bridge:worker': { prompt: PROMPT, tools: DEFAULT } }
 
 // Frontmatter YAML minimo: `chiave: valore`, blocchi `>-` e `|` ripiegati su una riga. Basta per agents/*.md.
 const parseFrontmatter = (text: string) => {
@@ -109,14 +109,14 @@ export const register: Register = on => {
     } catch { aliases = null }
     await $.agent.register({
       name: 'worker',
-      description: 'Subagente generico su GPT-6.2 Sol (xhigh) via LiteLLM: secondo parere indipendente, review avversaria, analisi e implementazione con un modello non-Claude.' + HINT,
+      description: 'Subagente generico su un modello non-Claude via LiteLLM (predefinito GPT-6.2 Sol xhigh): secondo parere indipendente, review avversaria, analisi e implementazione.' + HINT,
       prompt: PROMPT,
       model: MODEL,
       tools: DEFAULT,
     })
-    // Agenti Trinity con `litellm-model:` nel frontmatter → gemello gpt-bridge:<nome>: stesso prompt,
-    // descrizione e tool, modello GPT (l'effort viene dal suffisso dell'alias, es. -sol-xhigh).
-    // Tool senza schema nella mod (MCP fuori da TOOLS) vengono scartati: GPT non potrebbe chiamarli.
+    // Agenti Trinity con `litellm-model:` nel frontmatter → gemello litellm-bridge:<nome>: stesso prompt,
+    // descrizione e tool, modello LiteLLM (l'effort viene dal suffisso dell'alias, es. -sol-xhigh).
+    // Tool senza schema nella mod (MCP fuori da TOOLS) vengono scartati: il modello non potrebbe chiamarli.
     const dir = await $.env.get('TRINITY_PLUGIN_DIR')
     if (dir) {
       const out = (await $.process.run(['bash', '-c', 'for f in "$0"/agents/*.md; do printf "\\n===agent:%s\\n" "$(basename "$f" .md)"; cat "$f"; done', dir])).stdout
@@ -128,10 +128,10 @@ export const register: Register = on => {
         if (!model) continue
         const wanted = fields.tools ? fields.tools.split(',').map(s => s.trim()) : DEFAULT
         const tools = TOOLS.map(t => t.name).filter(t => wanted.includes(t) || t === 'SubagentHandback')
-        AGENTS[`gpt-bridge:${name}`] = { prompt: body, tools }
+        AGENTS[`litellm-bridge:${name}`] = { prompt: body, tools }
         await $.agent.register({
           name,
-          description: `[GPT ${model}] ${fields.description ?? ''} Usalo solo quando il command o l'utente chiede esplicitamente un modello non-Claude; altrimenti usa trinity:${name}.${HINT}`,
+          description: `[LiteLLM ${model}] ${fields.description ?? ''} Usalo solo quando il command o l'utente chiede esplicitamente un modello non-Claude; altrimenti usa trinity:${name}.${HINT}`,
           prompt: body,
           model,
           tools,
@@ -189,7 +189,7 @@ export const register: Register = on => {
     if (!Array.isArray(messages)) raw = `transcript non leggibile: ${messages.deny}`
     else {
       // SubagentHandback esiste solo quando il motore lo annuncia nel primo messaggio del subagente
-      // (modalità auto); altrove GPT sprecherebbe chiamate su un tool assente.
+      // (modalità auto); altrove il modello sprecherebbe chiamate su un tool assente.
       const handback = JSON.stringify(messages[0]).includes('SubagentHandback(')
       // Il modello riceve solo i tool che il motore può eseguire (pool della sessione). Un MCP con il server
       // non connesso fallirebbe; un built-in assente (Grep e Glob in una build che li toglie) farebbe

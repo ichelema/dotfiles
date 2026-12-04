@@ -1,0 +1,4 @@
+# Target da rimuovere con `chezmoi apply` su ogni macchina.
+# Mod rinominata in .claude/mods/litellm-bridge il 2026-12-04: senza questa riga
+# la vecchia cartella resterebbe e Claude Code caricherebbe due mod con agenti doppi.
+.claude/mods/gpt-bridge

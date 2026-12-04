@@ -22,7 +22,7 @@ const SSE = [
 
 test('risponde in streaming al turn.step del proprio agente via LiteLLM', async ($, on) => {
   let sent: any
-  on('agent.list', () => agent('gpt-bridge:worker'))
+  on('agent.list', () => agent('litellm-bridge:worker'))
   on('session.messages', () => ({ value: [{ role: 'user', content: [{ type: 'text', text: 'ciao' }] }] }) as never)
   on('session.cwd', () => ({ value: 'E:/wd' }) as never)
   on('process.spawn', async function* (_, e) {
@@ -51,7 +51,7 @@ test('risponde in streaming al turn.step del proprio agente via LiteLLM', async 
 })
 
 test('un errore HTTP senza eventi SSE diventa testo visibile e end_turn', async ($, on) => {
-  on('agent.list', () => agent('gpt-bridge:worker'))
+  on('agent.list', () => agent('litellm-bridge:worker'))
   on('session.messages', () => ({ value: [{ role: 'user', content: [{ type: 'text', text: 'ciao' }] }] }) as never)
   on('session.cwd', () => ({ value: 'E:/wd' }) as never)
   on('process.spawn', async function* () {
@@ -61,7 +61,7 @@ test('un errore HTTP senza eventi SSE diventa testo visibile e end_turn', async 
   on('turn.step', async function* () { throw new Error('non deve arrivare al motore') })
   const { chunks, r } = await drain($.turn.step(step as never))
   expect(chunks.map(c => c.kind)).toEqual(['text', 'stop'])
-  expect(r.answer).toContain('[gpt-bridge]')
+  expect(r.answer).toContain('[litellm-bridge]')
   expect(r.answer).toContain('Invalid model name')
   expect(r.stopReason).toBe('end_turn')
 })
@@ -69,7 +69,7 @@ test('un errore HTTP senza eventi SSE diventa testo visibile e end_turn', async 
 // Lancia un passo con `text` come prompt del subagente e restituisce la richiesta mandata a LiteLLM.
 const sentFor = async ($: any, on: any, content: unknown) => {
   let sent: any
-  on('agent.list', () => agent('gpt-bridge:worker'))
+  on('agent.list', () => agent('litellm-bridge:worker'))
   on('session.messages', () => ({ value: [{ role: 'user', content }] }) as never)
   on('session.cwd', () => ({ value: 'E:/wd' }) as never)
   on('process.spawn', async function* (_: unknown, e: any) {
@@ -113,7 +113,7 @@ test('unisce i messaggi assistant consecutivi del transcript (DeepSeek risponde 
     { role: 'assistant', content: [{ type: 'tool_use', id: 'call_1', name: 'Read', input: { file_path: 'README.md' } }] },
     { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'call_1', content: 'ciao' }] },
   ]
-  on('agent.list', () => agent('gpt-bridge:worker'))
+  on('agent.list', () => agent('litellm-bridge:worker'))
   on('session.messages', () => ({ value: transcript }) as never)
   on('session.cwd', () => ({ value: 'E:/wd' }) as never)
   on('process.spawn', async function* (_, e) {
@@ -139,7 +139,7 @@ const stepAfterStart = async ($: any, on: any, models: string[] | null, text: st
   })
   on('agent.register', () => ({ value: {} }) as never)
   on('session.start', async (_: unknown, e: any) => ({ cwd: e.cwd }) as never)
-  on('agent.list', () => agent('gpt-bridge:worker'))
+  on('agent.list', () => agent('litellm-bridge:worker'))
   on('session.messages', () => ({ value: [{ role: 'user', content: text }] }) as never)
   on('session.cwd', () => ({ value: 'E:/wd' }) as never)
   on('process.spawn', async function* (_: unknown, e: any) {
@@ -166,7 +166,7 @@ for (const alias of ['claude-gemini-4-neon', 'claude-opus', 'fable']) {
     const { sent, chunks, r } = await stepAfterStart($, on, PROXY, `[litellm-model: ${alias}]\nAnalizza.`)
     expect(sent).toBeUndefined() // nessuna chiamata a LiteLLM
     expect(chunks.map(c => c.kind)).toEqual(['text', 'stop'])
-    expect(r.answer).toContain(`[gpt-bridge] alias "${alias}" non valido`)
+    expect(r.answer).toContain(`[litellm-bridge] alias "${alias}" non valido`)
     expect(r.answer).toContain('claude-kimi-k3-high, claude-deepseek-flash') // alias disponibili, senza gli alias Claude
     expect(r.answer).not.toContain('claude-opus,')
     expect(r.stopReason).toBe('end_turn')
@@ -182,7 +182,7 @@ for (const alias of ['fable', 'claude-opus', 'claude-sonnet-5']) {
   test(`proxy irraggiungibile: [litellm-model: ${alias}] ferma il passo con un errore visibile`, async ($, on) => {
     const { sent, r } = await stepAfterStart($, on, null, `[litellm-model: ${alias}]\nAnalizza.`)
     expect(sent).toBeUndefined()
-    expect(r.answer).toContain(`[gpt-bridge] alias "${alias}" non valido`)
+    expect(r.answer).toContain(`[litellm-bridge] alias "${alias}" non valido`)
     expect(r.answer).toContain('lista del proxy non letta')
   })
 }
@@ -190,7 +190,7 @@ for (const alias of ['fable', 'claude-opus', 'claude-sonnet-5']) {
 test('la vecchia riga [gpt-model: …] ferma il passo con un errore che indica il nuovo nome', async ($, on) => {
   const { sent, r } = await stepAfterStart($, on, PROXY, '[gpt-model: claude-deepseek-flash]\nAnalizza.')
   expect(sent).toBeUndefined()
-  expect(r.answer).toContain('[gpt-bridge] la riga [gpt-model: …] ora si chiama [litellm-model: …]')
+  expect(r.answer).toContain('[litellm-bridge] la riga [gpt-model: …] ora si chiama [litellm-model: …]')
   expect(r.answer).toContain('[litellm-model: claude-deepseek-flash]')
 })
 
@@ -199,7 +199,7 @@ test('il segnaposto [litellm-model: <alias LiteLLM>] delle istruzioni non è un 
   expect(sent.model).toBe('claude-gpt-6-2-sol-xhigh')
 })
 
-test('manda a GPT un tool MCP solo se la sessione lo ha', async ($, on) => {
+test('manda al modello un tool MCP solo se la sessione lo ha', async ($, on) => {
   on('tool.list', () => ({ value: [{ name: 'Read', description: '', mcp: false }, { name: 'mcp__context7__query-docs', description: '', mcp: true }] }) as never)
   const sent = await sentFor($, on, 'Cerca la documentazione.')
   const names = sent.tools.map((t: any) => t.name)
@@ -209,7 +209,7 @@ test('manda a GPT un tool MCP solo se la sessione lo ha', async ($, on) => {
   expect(sent.tools.find((t: any) => t.name === 'mcp__context7__query-docs').input_schema.required).toEqual(['libraryId', 'query'])
 })
 
-test('un built-in assente dal pool del motore non va a GPT', async ($, on) => {
+test('un built-in assente dal pool del motore non va al modello', async ($, on) => {
   on('tool.list', () => ({ value: [{ name: 'Read', description: '', mcp: false }, { name: 'Bash', description: '', mcp: false }] }) as never)
   const names = (await sentFor($, on, 'Cerca.')).tools.map((t: any) => t.name)
   expect(names).toContain('Read')
@@ -226,7 +226,7 @@ test('se il pool dei tool non si legge, restano i built-in e cadono gli MCP', as
   expect(names.filter((n: string) => n.startsWith('mcp__'))).toEqual([])
 })
 
-test('senza server MCP connessi GPT non riceve tool MCP', async ($, on) => {
+test('senza server MCP connessi il modello non riceve tool MCP', async ($, on) => {
   on('tool.list', () => ({ value: [{ name: 'Read', description: '', mcp: false }] }) as never)
   const sent = await sentFor($, on, 'Analizza.')
   expect(sent.tools.map((t: any) => t.name).filter((n: string) => n.startsWith('mcp__'))).toEqual([])
@@ -242,7 +242,7 @@ test('lascia passare i turni degli altri agenti al motore', async ($, on) => {
 
 test('tool call parallele senza argomenti: ripete il passo senza streaming (LiteLLM#45348)', async ($, on) => {
   let sent2: any
-  on('agent.list', () => agent('gpt-bridge:worker'))
+  on('agent.list', () => agent('litellm-bridge:worker'))
   on('session.messages', () => ({ value: [{ role: 'user', content: [{ type: 'text', text: 'ciao' }] }] }) as never)
   on('session.cwd', () => ({ value: 'E:/wd' }) as never)
   on('process.spawn', async function* () {
@@ -275,7 +275,7 @@ test('tool call parallele senza argomenti: ripete il passo senza streaming (Lite
   expect(r.usage?.output_tokens).toBe(7)
 })
 
-test('registra gpt-bridge:<nome> per ogni agente Trinity con litellm-model nel frontmatter', async ($, on) => {
+test('registra litellm-bridge:<nome> per ogni agente Trinity con litellm-model nel frontmatter', async ($, on) => {
   const registered: any[] = []
   on('env.get', (_, e) => ({ value: e.name === 'TRINITY_PLUGIN_DIR' ? 'E:/trinity' : undefined }) as never)
   on('process.run', (_, e) => {
@@ -292,7 +292,7 @@ test('registra gpt-bridge:<nome> per ogni agente Trinity con litellm-model nel f
   expect(registered.map(a => a.name)).toEqual(['worker', 'reviewer', 'deep-reasoner']) // scoper senza litellm-model: ignorato
   const r = registered.find(a => a.name === 'reviewer')
   expect(r.model).toBe('claude-gpt-6-2-sol-xhigh')
-  expect(r.description).toContain('[GPT claude-gpt-6-2-sol-xhigh] Review avversaria in sola lettura.')
+  expect(r.description).toContain('[LiteLLM claude-gpt-6-2-sol-xhigh] Review avversaria in sola lettura.')
   expect(r.description).toContain('[litellm-model: <alias LiteLLM>]') // come chiedere un altro modello
   expect(registered.find(a => a.name === 'worker').description).toContain('[litellm-model: <alias LiteLLM>]')
   expect(r.tools).toEqual(['Read', 'Grep', 'Glob', 'LSP', 'Bash', 'Skill', 'Agent', 'mcp__context7__query-docs', 'SubagentHandback']) // MCP senza schema nella mod: scartato; Agent elencato: tenuto
