@@ -182,6 +182,12 @@ fpath=(~/.config/zsh/functions $fpath)
 # Esegui la funzione per caricare OMZ e i plugin
 load_zsh_plugins
 
+# nordvpn installa il completamento come script (definisce _cli_zsh_autocomplete e chiama compdef):
+# caricato da compinit come funzione autoload, il primo Tab registra soltanto e non completa nulla
+_nordvpn_comp=/usr/share/zsh/functions/Completion/Unix/_nordvpn_auto_complete
+[[ -r $_nordvpn_comp ]] && source $_nordvpn_comp
+unset _nordvpn_comp
+
 # mise - version manager (Ruby, Node, Python, ...) — sostituisce asdf
 # Dopo OMZ: se compdef non esiste ancora, l'hook di mise lancia un suo compinit in più
 eval "$(mise activate zsh)"
