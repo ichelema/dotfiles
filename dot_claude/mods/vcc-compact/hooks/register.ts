@@ -145,8 +145,9 @@ export const register: Register = on => {
   })
 
   // Il riassunto della mod è un messaggio user come gli altri, e a schermo il motore lo scriverebbe per
-  // intero: resta una riga. Lo stesso per un comando slash della coda a cui la mod ha ridato le istruzioni:
-  // resta il comando com'è scritto a mano. La vista completa (ctrl+o) mostra tutto; il messaggio non cambia.
+  // intero: resta una riga. Lo stesso per un comando slash ricostruito nella coda, che porta in fondo le sue
+  // istruzioni: resta il comando com'è scritto a mano. La vista completa (ctrl+o) mostra tutto; il messaggio
+  // non cambia. Con prismantis caricata queste righe arrivano qui perché la sua patch locale le lascia passare.
   on('ui.render', { component: 'UserMessage' }, (_$, e, next) => {
     const text = e.props.text.trim()
     if (e.props.isExpanded) return next(e)

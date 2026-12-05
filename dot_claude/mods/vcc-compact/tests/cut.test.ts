@@ -236,12 +236,13 @@ describe('vcc-compact: le istruzioni dei comandi slash', () => {
     expect(out.slice(3)).toEqual(tail.slice(3))
   })
 
-  test('typedCommand dà il comando com\'è scritto a mano solo per un comando che porta le sue istruzioni', () => {
+  test('typedCommand dà il comando com\'è scritto a mano per un comando slash della coda, con o senza istruzioni', () => {
     expect(typedCommand(`${slash('trinity:workflow:2_work-issue', 'ICH-227 soft').text}\nISTRUZIONI`)).toBe('/trinity:workflow:2_work-issue ICH-227 soft')
     expect(typedCommand(`${slash('prova').text}\nISTRUZIONI`)).toBe('/prova')
+    expect(typedCommand(slash('prova', 'x').text)).toBe('/prova x')
     // senza argomenti il motore non scrive il tag
     expect(typedCommand('<command-message>prova</command-message>\n<command-name>/prova</command-name>\nISTRUZIONI con <command-args>finti</command-args>')).toBe('/prova')
-    for (const text of [slash('prova', 'x').text, local('compact', 'keep:1').text, 'sistemami il bug', `${SUMMARY_MARK} riassunto`]) expect(typedCommand(text), text).toBe(undefined)
+    for (const text of [local('compact', 'keep:1').text, 'sistemami il bug', `${SUMMARY_MARK} riassunto`]) expect(typedCommand(text), text).toBe(undefined)
   })
 
   test('withInstructions lascia com\'è un comando che la forma API non ha o che non ha testo dopo di sé', () => {

@@ -200,8 +200,8 @@ for (const [toolStyle, gap] of [['hide', 1], ['chat', undefined]] as const) {
   })
 }
 
-// local: il riassunto di vcc-compact arriva come una riga user senza origine, ma non è un prompt della persona
-test('vcc-compact: the summary row of a compaction is handed on, not drawn as a prompt', { options: { promptStyle: 'framed' } }, async ($, on) => {
+// local: il riassunto di vcc-compact e i comandi slash che ricostruisce nella coda arrivano come righe user senza origine, ma non sono prompt della persona
+test('vcc-compact: the summary row and the rebuilt slash command rows of a compaction are handed on, not drawn as prompts', { options: { promptStyle: 'framed' } }, async ($, on) => {
   engine(on)
   const row = (text: string) =>
     $.ui.mount({ plugin: 'prismantis', component: 'UserMessage', props: { text, origin: { kind: 'unclassified' } as never, isExpanded: false }, viewport: { columns: 80, rows: 10 }, surface: 'terminal' })
@@ -209,6 +209,10 @@ test('vcc-compact: the summary row of a compaction is handed on, not drawn as a 
   expect(await summary.find({ type: 'Text', text: /^engine$/ })).toBeDefined()
   expect(await summary.find({ key: 'framed' })).toBeUndefined()
   await summary.unmount()
+  const command = await row('<command-message>prova</command-message>\n<command-name>/prova</command-name>\n<command-args>x</command-args>\nISTRUZIONI DEL COMANDO')
+  expect(await command.find({ type: 'Text', text: /^engine$/ })).toBeDefined()
+  expect(await command.find({ key: 'framed' })).toBeUndefined()
+  await command.unmount()
   // ogni altra riga senza origine resta un prompt, nel suo riquadro
   const prompt = await row('ciao')
   expect(await prompt.find({ key: 'framed' })).toBeDefined()

@@ -213,15 +213,15 @@ export function withInstructions(tail: readonly SessionMessage[], api: readonly 
 }
 
 /**
- * Il comando slash com'è scritto a mano (`/nome argomenti`), per un messaggio a cui `withInstructions` ha
- * ridato le istruzioni: a schermo il motore lo scriverebbe per intero, tag compresi. undefined per ogni
- * altro testo, anche per la riga di un comando com'è del motore, che la disegna da sé.
+ * Il comando slash com'è scritto a mano (`/nome argomenti`), per la riga di un comando che la mod ha
+ * ricostruito nella coda, con o senza le istruzioni che `withInstructions` le ridà: come messaggio user
+ * qualunque il motore la scriverebbe a schermo per intero, tag compresi. I comandi che scrive il motore
+ * non passano di qui: li disegna da sé. undefined per ogni altro testo.
  */
 export function typedCommand(text: string): string | undefined {
   const t = text.trimStart()
   if (!t.startsWith(COMMAND_PROMPT)) return undefined
   const tags = /^(?:\s*<(command-[a-z]+)>[\s\S]*?<\/\1>)+/.exec(t)?.[0] ?? ''
-  if (!t.slice(tags.length).trim()) return undefined
   const name = /<command-name>([\s\S]*?)<\/command-name>/.exec(tags)?.[1]?.trim()
   const args = /<command-args>([\s\S]*?)<\/command-args>/.exec(tags)?.[1]?.trim()
   return name ? [name, args].filter(Boolean).join(' ') : undefined

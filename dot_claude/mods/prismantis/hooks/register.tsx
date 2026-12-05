@@ -1284,8 +1284,10 @@ export const register: Register = (on, options) => {
 
   on('ui.render', { component: 'UserMessage', ...here }, async ($, e, next) => {
     // local: il riassunto che vcc-compact mette al posto della conversazione compattata arriva come riga
-    // user senza origine, ma non è un prompt della persona: passa oltre, e vcc-compact lo riduce a una riga
-    if (e.props.text.trimStart().startsWith('[vcc-compact]')) return next(e)
+    // user senza origine, ma non è un prompt della persona: passa oltre, e vcc-compact lo riduce a una riga.
+    // Lo stesso per un comando slash che vcc-compact ricostruisce nella coda (`<command-message>…`, con le
+    // istruzioni del comando in fondo): passa oltre, e vcc-compact lo riduce a `/nome argomenti`
+    if (['[vcc-compact]', '<command-message>'].some(mark => e.props.text.trimStart().startsWith(mark))) return next(e)
     const kind = e.props.origin.kind
     const own = kind === 'composer' || kind === 'bridge' || ((kind === 'unclassified' || kind === 'sdk') && !e.props.from && !e.props.task)
     if (!own) return next(e)
