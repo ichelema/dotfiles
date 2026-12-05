@@ -11,7 +11,7 @@
  * nella conversazione: la mod lo toglie dal racconto (`bindingOf`) e di quei file rimette il testo.
  */
 import type { SessionMessage } from 'claude-code'
-import { isPrompt } from './cut'
+import { isPrompt, typedCommand } from './cut'
 import { clip, oneLine } from './summary'
 
 export const OUTLINE = [
@@ -45,11 +45,15 @@ function stays(tail: readonly SessionMessage[]): string {
   return `The last ${calls} tool call${calls === 1 ? '' : 's'} of the turn in progress stay${calls === 1 ? 's' : ''} with ${calls === 1 ? 'its result' : 'their results'}, word for word, right after the handoff: do not retell ${calls === 1 ? 'it' : 'them'}, and make sure the handoff still holds after ${calls === 1 ? 'it' : 'them'}.`
 }
 
-/** La domanda per `$.model.fork`. `tail` è la coda che resta; `stress` ciò che la persona ha chiesto di evidenziare. */
-export function handoffPrompt(tail: readonly SessionMessage[], stress?: string): string {
+/**
+ * La domanda per `$.model.fork`. `tail` è la coda che resta; `stress` ciò che la persona ha chiesto di
+ * evidenziare; `opener` il comando slash che ha aperto il turno tagliato, quando resta davanti alla coda.
+ */
+export function handoffPrompt(tail: readonly SessionMessage[], stress?: string, opener?: SessionMessage): string {
   return [
     'Write the handoff for this session NOW. It is about to replace the earlier part of this conversation; whatever it leaves out is gone afterwards.',
     stays(tail),
+    ...(opener ? [`The command that opened that turn, «${typedCommand(opener.text) ?? 'a slash command'}», stays as well, with its full instructions: do not copy them out.`] : []),
     'Use no tools, reply with the handoff only.',
     'Prefer exact paths, commands, commit hashes and numbers over descriptions.',
     'The latest user message wins: if it changes the task or the plan, the next step follows it.',

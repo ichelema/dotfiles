@@ -23,6 +23,8 @@
 //             turno, la coda resta (al più un terzo), e il turno arriva in fondo con le dieci parole
 //   grande    lo stesso con quattro file grandi: una lettura da sola supera un terzo, quindi esce tutto e
 //             riassume il motore, senza compattazioni a catena
+//   istruzioni  un comando slash apre un lavoro lungo e il motore compatta a metà turno: il comando resta
+//             davanti alla coda con le sue istruzioni, e il turno arriva in fondo senza che il modello le rilegga
 //   recall    un file di 1200 righe letto, cambiato e compattato: il modello ne ritrova una riga con vcc_recall
 //             senza che il prompt nomini il tool, e un testo più lungo di una risposta arriva a pagine
 //   recall-vivo  la prima compattazione di una sessione registra vcc_recall, che risponde nello stesso processo
@@ -267,15 +269,19 @@ function checkRequest(tag, s) {
     `blocchi tool: ${toolBlocks(s).length}; OK 3 × ${starts('OK 3')}`)
 }
 
-const SECRETS = ['GIRASOLE', 'MARTELLO', 'OCEANO', 'VIOLINO', 'LANTERNA', 'BUSSOLA', 'CASTAGNA', 'FALENA', 'GRANITO', 'TAMBURO']
+const SECRETS = ['GIRASOLE', 'MARTELLO', 'OCEANO', 'VIOLINO', 'LANTERNA', 'BUSSOLA', 'CASTAGNA', 'FALENA', 'GRANITO', 'TAMBURO',
+  'ANFORA', 'BINARIO', 'COMETA', 'DIAMANTE', 'ELMETTO', 'FIACCOLA', 'GHIANDA', 'IDRANTE', 'LUCERNA', 'MULINO', 'NOCCIOLO', 'OMBRELLO', 'PERGAMENA', 'QUADRANTE']
 
 /**
  * Un solo prompt fa leggere `count` file da `lines` righe con la finestra di compattazione stretta
  * (CLAUDE_CODE_AUTO_COMPACT_WINDOW, default 80000): il motore compatta da solo a metà turno, una o più
  * volte. La prima riga di ogni file porta una parola, e la risposta deve dirle tutte in ordine: quelle
  * lette prima di una compattazione le sa solo dal riassunto. Risponde con ciò che è successo.
+ *
+ * Con `skill` il lavoro non lo chiede un prompt ma un comando slash: una skill `prova-<tag>` il cui testo è
+ * `skill(compito)`, invocata come `/prova-<tag>`.
  */
-function reading(tag, count, lines) {
+function reading(tag, count, lines, skill) {
   const dir = join(FIX_DIR, tag)
   const words = SECRETS.slice(0, count)
   const names = words.map((_, i) => String.fromCharCode(97 + i))
@@ -288,7 +294,12 @@ function reading(tag, count, lines) {
   created.push(id)
   const mods = [OBSERVER, MOD]
   const started = Date.now()
-  const prompt = `Leggi con lo strumento Read, uno alla volta e in quest'ordine, i file ${names.map(n => `${tag}/${n}.txt`).join(', ')}, ciascuno per intero. La prima riga di ogni file contiene una parola segreta. Alla fine rispondi solo con le ${count} parole segrete in ordine, separate da virgole.`
+  const task = `Leggi con lo strumento Read, uno alla volta e in quest'ordine, i file ${names.map(n => `${tag}/${n}.txt`).join(', ')}, ciascuno per intero. La prima riga di ogni file contiene una parola segreta. Alla fine rispondi solo con le ${count} parole segrete in ordine, separate da virgole.`
+  if (skill) {
+    mkdirSync(join(FIX_DIR, '.claude', 'skills', `prova-${tag}`), { recursive: true })
+    writeFileSync(join(FIX_DIR, '.claude', 'skills', `prova-${tag}`, 'SKILL.md'), `---\nname: prova-${tag}\ndescription: Skill di prova di vcc-compact\n---\n\n${skill(task)}\n`)
+  }
+  const prompt = skill ? `/prova-${tag}` : task
   const r = Bun.spawnSync([CLAUDE, '-p', prompt, ...BASE, '--session-id', id, ...plugins(mods), '--allowedTools', 'Read'],
     { cwd: FIX_DIR, env: { ...env, CLAUDE_CODE_AUTO_COMPACT_WINDOW: process.env.VCC_E2E_WINDOW ?? '80000' }, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', timeout: 600_000 })
   const out = one(r.stdout)
@@ -481,6 +492,36 @@ const CASES = {
     const s = state(r.id, r.mods)
     const files = section(s.messages.find(isSummary)?.text ?? '', 'Files And Changes')
     check('grande: il riassunto è della mod ed elenca i file letti', files.some(l => l.startsWith('- Read: ') && l.includes('grande/a.txt')), one(files.join(' | ')).slice(0, 200) || 'nessuna sezione')
+  },
+
+  /**
+   * Un comando slash apre un lavoro lungo e il motore compatta a metà turno: il comando esce con la testa, e
+   * la mod lo tiene davanti alla coda con le sue istruzioni, lette dalla forma API. Le istruzioni chiedono
+   * alla fine un rapporto di quaranta codici: il racconto ne teneva 2, e senza il comando il modello andava a
+   * rileggersi il file della skill dal disco.
+   *
+   * I file sono tanti e corti: il comando prende il suo posto dalla coda, e con passi grossi (i dieci file da
+   * 400 righe di «auto») il posto non c'è e il comando non resta, come prima.
+   */
+  istruzioni() {
+    const MARK = 'ISTRUZIONI DELLA SKILL DI PROVA LUNGA'
+    const trees = ['KIWI', 'PESCO', 'ULIVO', 'ACERO', 'SALICE', 'PIOPPO', 'TIGLIO', 'FAGGIO', 'ABETE', 'LARICE']
+    const steps = Array.from({ length: 40 }, (_, i) => ({ n: String(i + 1).padStart(2, '0'), code: `${trees[(i * 7) % 10]}-${1000 + ((i * 7919) % 9000)}` }))
+    const r = reading('istruzioni', 24, 100, task => [
+      `${MARK}.`, '', task, '',
+      'Dopo le parole, su righe nuove, scrivi il rapporto di chiusura: una riga per ognuno dei quaranta passi qui sotto, nella forma "Pnn=CODICE", in ordine e senza saltarne nessuno.', '',
+      ...steps.map(s => `- Passo ${s.n}: verifica numero ${s.n} completata; il suo codice è ${s.code}. In questa verifica si controlla che il file numero ${s.n} dell'elenco di lavoro sia coerente con gli altri, e si annota l'esito nel rapporto.`),
+    ].join('\n'))
+    check('istruzioni: il motore compatta a metà del turno aperto dal comando', r.dumps.length > 0 && r.dumps.every(d => d.out.messages.at(-1).toolResults.length), `compattazioni: ${r.dumps.length}`)
+    check('istruzioni: a ogni compattazione il comando resta, una volta sola e subito dopo il riassunto, con le sue istruzioni',
+      r.dumps.length > 0 && r.dumps.every(d => isSummary(d.out.messages[0]) && d.out.messages[1]?.text.startsWith('<command-message>prova-istruzioni') && d.out.messages[1].text.includes(steps.at(-1).code)
+        && d.out.messages.filter(m => m.text.includes(MARK)).length === 1),
+      r.dumps.map(d => `${d.out.messages[1]?.text.length ?? 0} caratteri`).join(' '))
+    const right = steps.filter(s => r.out.includes(`P${s.n}=${s.code}`)).length
+    check('istruzioni: il turno arriva in fondo coi quaranta codici del rapporto, che stanno solo nelle istruzioni', right === steps.length && !/thrashing/i.test(r.out), `codici giusti: ${right}/${steps.length}`)
+    check(`istruzioni: e con le ${r.count} parole in ordine`, r.done, r.out.slice(0, 160))
+    const reread = (readFileSync(join(projectOf(r.id) ?? '', `${r.id}.jsonl`), 'utf8').match(/"name":"Read","input":\{"file_path":"[^"]*SKILL\.md"/g) ?? []).length
+    check('istruzioni: il modello non va a rileggersi le istruzioni dal file della skill', reread === 0, `letture di SKILL.md: ${reread}`)
   },
 
   /**

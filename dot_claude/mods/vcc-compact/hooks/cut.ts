@@ -276,29 +276,71 @@ export function typedCommand(text: string): string | undefined {
   return name ? [name, args].filter(Boolean).join(' ') : undefined
 }
 
-/** Cosa fa la mod di una compattazione: la lascia al resto della catena, la rifiuta, o la divide in testa e coda. */
+/**
+ * Il comando slash che ha aperto il turno dentro cui cade il taglio: l'ultimo prompt della testa, quando è un
+ * comando e la coda non comincia da un prompt suo. Lì il comando esce con la testa, e con lui le istruzioni
+ * che il turno sta ancora seguendo: il racconto ne tiene poco (visto: 2 passi su 40 di una skill da 9 KB), e
+ * il modello doveva andarsele a rileggere dal disco, quando se ne accorgeva.
+ */
+function openingCommand(head: readonly SessionMessage[], tail: readonly SessionMessage[]): SessionMessage | undefined {
+  if (!tail.length || isPrompt(tail[0]!)) return undefined
+  const opener = head.findLast(isPrompt)
+  return opener && isCommand(opener) ? opener : undefined
+}
+
+/**
+ * Il taglio che fa posto al comando che ha aperto il turno: il primo inizio di passo dopo `cut` da cui la
+ * coda, più i `reserve` token del comando con le sue istruzioni, non pesa più della coda da `cut`. undefined
+ * se non ce n'è uno. Il comando non si aggiunge alla coda: tenuto in più, il contesto si riempie prima, e in
+ * una finestra stretta bastava a far fermare il turno dal motore («Autocompact is thrashing» in 2 corse su 3,
+ * con 9 KB di istruzioni in una finestra da 80 000: dopo ogni compattazione si ripartiva da 32 000 token
+ * invece che da 28 000).
+ */
+function cutWithRoom(messages: readonly SessionMessage[], cut: number, reserve: number): number | undefined {
+  const from: number[] = new Array(messages.length + 1).fill(0)
+  for (let i = messages.length - 1; i >= cut; i--) from[i] = from[i + 1]! + tokensOf(messages[i]!)
+  for (let i = cut + 1; i < messages.length; i++) {
+    if (from[i]! + reserve > from[cut]!) continue
+    if (messages[i]!.role === 'assistant' && messages[i - 1]!.role === 'user' && !hasOrphanResult(messages.slice(i))) return i
+  }
+  return undefined
+}
+
+/**
+ * Cosa fa la mod di una compattazione: la lascia al resto della catena, la rifiuta, o la divide in testa e coda.
+ * `opener` è il comando slash della testa che ha aperto il turno tagliato (`openingCommand`): resta anche lui.
+ */
 export type Plan =
   | { kind: 'pass' }
   | { kind: 'skip'; reason: string }
-  | { kind: 'compact'; head: SessionMessage[]; tail: SessionMessage[]; stress?: string }
+  | { kind: 'compact'; head: SessionMessage[]; tail: SessionMessage[]; stress?: string; opener?: SessionMessage }
 
 /**
  * La decisione per una compattazione. Passano oltre: quelle dei subagenti, quelle che un'altra mod tratta
  * da sé (`/compact turn-forget …`) e quelle chieste dal motore quando nemmeno un taglio dentro il turno
  * lascia qualcosa da riassumere. Il riassunto anticipato è rifiutato: il motore lo calcolerebbe su tutta
  * la conversazione, e la mod gliene chiede uno sulla sola testa. `scale` va al taglio (`chooseCut`).
+ *
+ * `reserve` sono i token del comando che ha aperto il turno tagliato, con le sue istruzioni. Chi chiama non
+ * li sa prima di un primo piano, che gli nomina il comando (`opener`); col secondo la coda gli fa posto
+ * (`cutWithRoom`), e se il posto non c'è il comando non resta.
  */
-export function plan(e: Pick<SessionCompactInput, 'trigger' | 'agentId' | 'instructions' | 'messages'>, scale = 1): Plan {
+export function plan(e: Pick<SessionCompactInput, 'trigger' | 'agentId' | 'instructions' | 'messages'>, scale = 1, reserve = 0): Plan {
   if (e.agentId !== undefined) return { kind: 'pass' }
   if (e.trigger === 'precompute') return { kind: 'skip', reason: 'vcc-compact riassume al momento della compattazione' }
   const ins = e.instructions?.trim() ?? ''
   if (FOREIGN.some(p => ins === p || ins.startsWith(`${p} `))) return { kind: 'pass' }
   const { keep, stress } = parseRequest(ins)
   const manual = e.trigger === 'manual'
-  const cut = chooseCut(e.messages, keep, !manual, scale)
-  const head = e.messages.slice(0, cut)
-  if (!hasWork(head)) {
+  let cut = chooseCut(e.messages, keep, !manual, scale)
+  if (!hasWork(e.messages.slice(0, cut))) {
     return manual ? { kind: 'skip', reason: 'vcc-compact: niente da compattare, la conversazione sta tutta nella coda (keep:0 compatta tutto)' } : { kind: 'pass' }
   }
-  return { kind: 'compact', head, tail: rebuild(e.messages.slice(cut)), ...(stress === undefined ? {} : { stress }) }
+  let opener = openingCommand(e.messages.slice(0, cut), e.messages.slice(cut))
+  if (opener && reserve > 0) {
+    const roomy = cutWithRoom(e.messages, cut, reserve)
+    if (roomy === undefined) opener = undefined
+    else cut = roomy
+  }
+  return { kind: 'compact', head: e.messages.slice(0, cut), tail: rebuild(e.messages.slice(cut)), ...(stress === undefined ? {} : { stress }), ...(opener ? { opener } : {}) }
 }

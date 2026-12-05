@@ -13,7 +13,7 @@
  */
 import type { SessionCompacted, SessionCompactInput, SessionCompactResult, SessionMessage } from 'claude-code'
 import { number, type Entry } from './archive'
-import { isCommand, isSummary, parseRequest, plan, rebuild, scaleOf, withInstructions, type ApiRow } from './cut'
+import { isCommand, isSummary, parseRequest, plan, rebuild, scaleOf, tokensOf, withInstructions, type ApiRow } from './cut'
 import { bindingOf, handoffPrompt } from './handoff'
 import { compose, empty, extract, lastRef, MAX_BINDING_CHARS, MAX_BINDING_FILES, merge, parse, type BoundFile, type Sections } from './summary'
 
@@ -140,15 +140,22 @@ export async function compact(base: Deps, e: SessionCompactInput, next: (e: Sess
   // la forma API serve alla scala del taglio e ai comandi della coda: si legge una volta
   let rows: Promise<readonly ApiRow[]> | undefined
   const deps: Deps = { ...base, api: () => (rows ??= base.api()) }
-  const p = plan(e, await calibration(deps, e))
+  const scale = await calibration(deps, e)
+  const first = plan(e, scale)
+  // Il comando slash che ha aperto il turno tagliato resta davanti alla coda: ricostruito come lei, con le
+  // istruzioni che riprende dalla forma API come un comando della coda. Il posto lo prende dalla coda, che
+  // per questo si taglia una seconda volta sapendo quanto pesa; se il posto non c'è, il comando non resta.
+  const command = first.kind === 'compact' && first.opener ? await instructed(deps, rebuild([first.opener])) : []
+  const p = command.length ? plan(e, scale, command.reduce((sum, m) => sum + tokensOf(m), 0)) : first
   if (p.kind === 'pass') return next(e)
   if (p.kind === 'skip') return { skip: p.reason }
 
+  const opener = p.opener ? command : []
+  const tail = await instructed(deps, p.tail)
   // Una compattazione del motore senza coda toglie anche l'ultimo passo, e la copia della sessione non l'ha
   // visto: legge la conversazione com'era all'ultima richiesta. Lì racconta il motore, che riassume ciò che riceve.
-  const tail = await instructed(deps, p.tail)
   const blind = e.trigger !== 'manual' && !tail.length
-  const handoff = blind ? undefined : await deps.handoff(handoffPrompt(tail, p.stress)).catch(err => {
+  const handoff = blind ? undefined : await deps.handoff(handoffPrompt(tail, p.stress, opener[0])).catch(err => {
     deps.log(`passaggio di consegne non scritto: ${err}`)
     return undefined
   })
@@ -175,11 +182,12 @@ export async function compact(base: Deps, e: SessionCompactInput, next: (e: Sess
   }
 
   const text = narrative
-  const summary = await summarize(deps, p.head, kept, text, before, bound.paths).catch((err): SessionMessage => {
+  // il comando che resta non esce dal contesto: come `kept`, lo archivia la compattazione che lo toglie
+  const summary = await summarize(deps, p.head, p.opener ? [...kept, p.opener] : kept, text, before, bound.paths).catch((err): SessionMessage => {
     deps.log(`sezioni del riassunto non scritte: ${err}`)
     return core ?? { role: 'user', text: compose(text, empty()), toolUses: [] }
   })
-  const after = [...rebuild(kept), ...tail]
+  const after = [...opener, ...rebuild(kept), ...tail]
   // Una compattazione del motore dopo cui la conversazione finisce in un risultato tool cade a metà turno: il
   // modello riprende da lì (anche senza coda: il motore tiene da sé l'ultimo passo). La nota aspetta la
   // prossima richiesta e ci arriva subito dopo quel risultato.

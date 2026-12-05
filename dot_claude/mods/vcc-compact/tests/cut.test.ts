@@ -371,6 +371,38 @@ describe('vcc-compact: la decisione', () => {
     expect(plan({ trigger: 'auto', messages: short }, 2)).toEqual(plan({ trigger: 'auto', messages: short }))
   })
 
+  test('un taglio dentro un turno aperto da un comando slash nomina quel comando, che così resta', () => {
+    const command = slash('trinity:workflow:2_work-issue', 'ICH-227')
+    // chiesta dal motore a metà turno, e chiesta dalla persona su un turno oltre la misura massima
+    for (const [trigger, steps] of [['auto', 40], ['manual', 100]] as const) {
+      const p = plan({ trigger, messages: [...turn('1', 100), command, ...run(steps, 1000).slice(1)] })
+      if (p.kind !== 'compact') throw new Error(p.kind)
+      expect(p.opener, trigger).toBe(command)
+      expect([p.head.includes(command), p.tail[0]!.role], trigger).toEqual([true, 'assistant'])
+    }
+    // non ne nominano un turno aperto da un prompt scritto a mano, né un taglio che cade sul comando
+    const typed = plan({ trigger: 'auto', messages: run(40, 1000) })
+    const whole = plan({ trigger: 'manual', instructions: 'keep:1', messages: [...turn('1', 100), command, bot('fatto')] })
+    if (typed.kind !== 'compact' || whole.kind !== 'compact') throw new Error('non compattata')
+    expect([typed.opener, whole.opener]).toEqual([undefined, undefined])
+    expect(whole.tail[0]!.text).toBe(command.text)
+  })
+
+  test('la coda fa posto al comando che resta: con lui non pesa più di prima, e senza posto il comando non resta', () => {
+    const command = slash('trinity:workflow:2_work-issue', 'ICH-227')
+    const all = [...turn('1', 100), command, ...run(40, 1000).slice(1)]
+    const before = plan({ trigger: 'auto', messages: all })
+    const roomy = plan({ trigger: 'auto', messages: all }, 1, 2500)
+    if (before.kind !== 'compact' || roomy.kind !== 'compact') throw new Error('non compattata')
+    expect(roomy.opener).toBe(command)
+    // escono dalla coda i passi che servono, non di più: un passo pesa poco più di 1000 token
+    expect(sum(roomy.tail) + 2500 <= sum(before.tail) && sum(roomy.tail) + 2500 > sum(before.tail) - 1100).toBe(true)
+    expect([roomy.tail[0]!.role, orphans(roomy.tail), roomy.head.length + roomy.tail.length]).toEqual(['assistant', [], all.length])
+    // nemmeno l'ultimo passo ci sta: il piano è quello di sempre, senza il comando
+    const { opener: _, ...plain } = before
+    expect(plan({ trigger: 'auto', messages: all }, 1, sum(before.tail))).toEqual(plain)
+  })
+
   test('un ultimo turno intero resta in una compattazione chiesta dal motore solo se sta in un terzo', () => {
     // due turni: il primo grande, l'ultimo di 20 000 token su 100 000
     const fits = plan({ trigger: 'auto', messages: [...turn('1', 80_000), ...turn('2', 20_000)] })

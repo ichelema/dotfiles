@@ -367,6 +367,55 @@ describe('vcc-compact: la compattazione a metà turno', () => {
     }
   })
 
+  const COMMAND = '<command-message>lavora</command-message>\n<command-name>/lavora</command-name>\n<command-args>ICH-1</command-args>'
+
+  test('a metà di un turno aperto da un comando slash il comando resta davanti alla coda, con le sue istruzioni', async () => {
+    const { deps, seen } = fake({
+      api: async () => [
+        { role: 'user', content: [{ type: 'text', text: `${COMMAND}\n` }, { type: 'text', text: 'ISTRUZIONI DEL COMANDO' }] },
+        { role: 'assistant', content: [{ type: 'text', text: 'ok' }] },
+      ],
+    })
+    const r = done(await compact(deps, { trigger: 'auto', messages: [...turn(1), user(COMMAND), ...running(40, 1000).slice(1)] }, engine().next))
+    expect(r.messages[0]!.text.startsWith(SUMMARY_MARK)).toBe(true)
+    expect(r.messages[1]).toEqual({ role: 'user', text: `${COMMAND}\nISTRUZIONI DEL COMANDO`, toolUses: [] })
+    expect([r.messages[2]!.role, r.messages[2]!.toolUses.length]).toEqual(['assistant', 1])
+    // il comando non è uscito dal contesto: non è archiviato, e chi scrive il racconto sa che resta
+    expect(seen.archived[0]!.some(m => m.text === COMMAND)).toBe(false)
+    expect(seen.prompts[0]!.includes('The command that opened that turn, «/lavora ICH-1», stays as well, with its full instructions: do not copy them out.')).toBe(true)
+    expect(seen.notes).toEqual([RESUME_NOTE])
+
+    // alla compattazione dopo, ancora dentro lo stesso turno, il comando resta una volta sola con le istruzioni che ha già
+    const more = Array.from({ length: 40 }, (_, i) => [bot('', [`n${i}`, 'Read', { file_path: `/r/n${i}.ts` }]), result(`n${i}`, 'x'.repeat(4000))]).flat()
+    const second = fake({ api: async () => [] })
+    const again = done(await compact(second.deps, { trigger: 'auto', messages: [...r.messages.map(m => ({ ...m, handle: handle() })), ...more] }, engine().next))
+    expect(again.messages[1]!.text).toBe(`${COMMAND}\nISTRUZIONI DEL COMANDO`)
+    expect(again.messages.filter(m => m.text.includes('<command-message>')).length).toBe(1)
+    expect(second.seen.archived[0]!.some(m => m.text.includes('<command-message>'))).toBe(false)
+  })
+
+  test('il comando prende il suo posto dalla coda; se non c\'è posto nemmeno togliendo passi, non resta', async () => {
+    const steps = running(40, 1000).slice(1)
+    const typed = done(await compact(fake().deps, { trigger: 'auto', messages: [user('prompt lungo del turno in corso'), ...steps] }, engine().next))
+    const size = (list: readonly SessionMessage[]) => list.reduce((sum, m) => sum + m.text.length + (m.toolResults ?? []).reduce((s, r) => s + r.text.length, 0), 0)
+    const withText = (chars: number) => fake({
+      api: async () => [{ role: 'user', content: [{ type: 'text', text: COMMAND }, { type: 'text', text: 'i'.repeat(chars) }] }, { role: 'assistant', content: [{ type: 'text', text: 'ok' }] }],
+    })
+    // 8 KB di istruzioni: restano col comando, e ciò che resta dopo il riassunto non pesa più che senza comando
+    const fits = withText(8000)
+    const kept = done(await compact(fits.deps, { trigger: 'auto', messages: [user(COMMAND), ...steps] }, engine().next))
+    expect(kept.messages[1]!.text.length).toBe(COMMAND.length + 1 + 8000)
+    expect(size(kept.messages.slice(1)) <= size(typed.messages.slice(1))).toBe(true)
+    expect(kept.messages.length < typed.messages.length).toBe(true)
+    // 80 KB, più della coda intera: la compattazione è quella di un turno aperto da un prompt
+    const over = withText(80_000)
+    const lost = done(await compact(over.deps, { trigger: 'auto', messages: [user(COMMAND), ...steps] }, engine().next))
+    expect(lost.messages.some(m => m.text.includes('<command-message>'))).toBe(false)
+    expect(lost.messages.length).toBe(typed.messages.length)
+    expect(over.seen.prompts[0]!.includes('The command that opened that turn')).toBe(false)
+    expect(over.seen.archived[0]!.some(m => m.text === COMMAND)).toBe(true)
+  })
+
   test('la domanda dice quante chiamate del turno in corso restano', async () => {
     const { deps, seen } = fake()
     const r = done(await compact(deps, { trigger: 'auto', messages: running(40, 1000) }, engine().next))
