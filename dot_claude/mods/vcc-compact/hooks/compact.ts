@@ -13,7 +13,7 @@
  */
 import type { SessionCompacted, SessionCompactInput, SessionCompactResult, SessionMessage } from 'claude-code'
 import { number, type Entry } from './archive'
-import { isCommand, isSummary, plan, rebuild, withInstructions, type ApiRow } from './cut'
+import { isCommand, isSummary, parseRequest, plan, rebuild, scaleOf, withInstructions, type ApiRow } from './cut'
 import { handoffPrompt } from './handoff'
 import { compose, empty, extract, lastRef, merge, parse } from './summary'
 
@@ -29,7 +29,25 @@ export type Deps = {
   note: (text: string) => Promise<unknown>
   /** La conversazione nella forma che va al modello: porta anche ciò che `e.messages` non ha, come le istruzioni di un comando slash. */
   api: () => Promise<readonly ApiRow[]>
+  /** I token veri dei messaggi che l'ultima risposta ha letto (la riga «Messages» di /context); undefined se il motore non li ha. */
+  real: () => Promise<number | undefined>
   log: (text: string) => void
+}
+
+/**
+ * Di quanto i token veri superano la stima del taglio (`scaleOf`). Serve solo al taglio a token: con
+ * `keep:N`, e per ciò che la mod non compatta, non si legge niente. Se il motore non ha il conteggio o non
+ * risponde vale 1, la stima com'è; quando non risponde nel log resta una riga.
+ */
+async function calibration(deps: Deps, e: SessionCompactInput): Promise<number> {
+  if (e.agentId !== undefined || e.trigger === 'precompute' || parseRequest(e.instructions).keep !== undefined) return 1
+  try {
+    const real = await deps.real()
+    return real === undefined ? 1 : scaleOf(real, await deps.api())
+  } catch (err) {
+    deps.log(`stima dei token non calibrata: ${err}`)
+    return 1
+  }
 }
 
 /**
@@ -82,8 +100,11 @@ async function summarize(deps: Deps, head: readonly SessionMessage[], kept: read
   return { role: 'user', text: compose(narrative, sections, saved?.dir), toolUses: [] }
 }
 
-export async function compact(deps: Deps, e: SessionCompactInput, next: (e: SessionCompactInput) => Promise<SessionCompactResult>): Promise<SessionCompactResult> {
-  const p = plan(e)
+export async function compact(base: Deps, e: SessionCompactInput, next: (e: SessionCompactInput) => Promise<SessionCompactResult>): Promise<SessionCompactResult> {
+  // la forma API serve alla scala del taglio e ai comandi della coda: si legge una volta
+  let rows: Promise<readonly ApiRow[]> | undefined
+  const deps: Deps = { ...base, api: () => (rows ??= base.api()) }
+  const p = plan(e, await calibration(deps, e))
   if (p.kind === 'pass') return next(e)
   if (p.kind === 'skip') return { skip: p.reason }
 

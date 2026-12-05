@@ -101,6 +101,12 @@ function deps($: EngineInterface): Deps {
     },
     note: text => $.session.append({ message: { type: 'user', content: [{ type: 'text', text }] } }),
     api: () => $.session.messages({ as: 'api' }),
+    // `summary` non manda richieste: i messaggi sono i token dell'ultima risposta meno le altre righe, stimate.
+    // Senza quei token (subito dopo una compattazione) la riga è una stima del motore, non un conteggio.
+    real: async () => {
+      const { context } = await $.session.usage({ breakdown: 'summary' })
+      return context.tokens === undefined ? undefined : context.breakdown?.categories.find(c => c.id === 'messages')?.tokens
+    },
     log: text => $.ui.log(text),
   }
 }

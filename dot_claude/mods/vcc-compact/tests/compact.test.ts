@@ -28,7 +28,7 @@ const NOTE_ONLY = `${SUMMARY_MARK} Summary of the earlier part of this conversat
 
 /** Dipendenze finte, che ricordano come sono state usate. L'archivio numera come una cartella vera. */
 function fake(over: Partial<Deps> = {}) {
-  const seen = { prompts: [] as string[], archived: [] as SessionMessage[][], notes: [] as string[], logs: [] as string[], api: 0 }
+  const seen = { prompts: [] as string[], archived: [] as SessionMessage[][], notes: [] as string[], logs: [] as string[], api: 0, real: 0 }
   let last = 0
   const deps: Deps = {
     handoff: async prompt => {
@@ -47,6 +47,10 @@ function fake(over: Partial<Deps> = {}) {
     api: async () => {
       seen.api++
       return []
+    },
+    real: async () => {
+      seen.real++
+      return undefined
     },
     log: text => {
       seen.logs.push(text)
@@ -204,6 +208,63 @@ describe('vcc-compact: i comandi slash della coda', () => {
     const r = await compact(deps, { trigger: 'manual', instructions: 'keep:1', messages: withCommand() }, engine().next)
     expect(commandOf(r)).toBe(COMMAND)
     expect(seen.logs).toEqual(['istruzioni dei comandi slash non rilette: Error: negata'])
+  })
+})
+
+describe('vcc-compact: la stima dei token', () => {
+  /** Dieci turni da 2000 token stimati: a stima stanno tutti nella coda. */
+  const ten = () => Array.from({ length: 10 }, (_, i) => [user(`richiesta numero ${i + 1}`), bot('x'.repeat(8000))]).flat()
+  /** Una forma API di 250 token stimati prima dell'ultima risposta, e il conteggio vero che ne vale il doppio. */
+  const doubled = (over: Partial<Deps> = {}) => {
+    let reads = 0
+    const f = fake({
+      real: async () => 500,
+      api: async () => {
+        reads++
+        return [{ role: 'user', content: [{ type: 'text', text: 'x'.repeat(1000) }] }, { role: 'assistant', content: [{ type: 'text', text: 'ok' }] }]
+      },
+      ...over,
+    })
+    return { ...f, reads: () => reads }
+  }
+  const firstKept = (r: SessionCompactResult) => done(r).messages.find(m => m.text.startsWith('richiesta'))?.text
+
+  test('senza keep il taglio conta i token veri: ciò che a stima stava nella coda esce', async () => {
+    expect((await compact(fake().deps, { trigger: 'manual', messages: ten() }, engine().next)).skip !== undefined).toBe(true)
+    const { deps, seen, reads } = doubled()
+    const r = await compact(deps, { trigger: 'manual', messages: ten() }, engine().next)
+    expect(firstKept(r)).toBe('richiesta numero 5')
+    expect([reads(), seen.logs]).toEqual([1, []])
+  })
+
+  test('con keep:N, e per ciò che la mod non compatta, il conteggio non si legge', async () => {
+    const { deps, seen } = fake()
+    const { next } = engine()
+    await compact(deps, { trigger: 'manual', instructions: 'keep:1', messages: three() }, next)
+    await compact(deps, { trigger: 'auto', agentId: 'a1', messages: three() }, next)
+    await compact(deps, { trigger: 'precompute', messages: three() }, next)
+    expect([seen.real, seen.api]).toEqual([0, 0])
+    // senza conteggio la forma API non serve
+    await compact(deps, { trigger: 'manual', messages: three() }, next)
+    expect([seen.real, seen.api]).toEqual([1, 0])
+  })
+
+  test('se il conteggio non si legge il taglio usa la stima com\'è', async () => {
+    const { deps, seen } = doubled({
+      real: async () => {
+        throw new Error('negato')
+      },
+    })
+    expect((await compact(deps, { trigger: 'manual', messages: ten() }, engine().next)).skip !== undefined).toBe(true)
+    expect(seen.logs).toEqual(['stima dei token non calibrata: Error: negato'])
+  })
+
+  test('la forma API si legge una volta sola quando serve alla scala e a un comando della coda', async () => {
+    const COMMAND = '<command-message>lavora</command-message>\n<command-name>/lavora</command-name>'
+    const { deps, reads } = doubled()
+    const r = await compact(deps, { trigger: 'manual', messages: [...ten(), user(COMMAND), bot('fatto')] }, engine().next)
+    expect(done(r).messages.some(m => m.text === COMMAND)).toBe(true)
+    expect(reads()).toBe(1)
   })
 })
 

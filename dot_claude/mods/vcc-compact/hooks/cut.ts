@@ -27,8 +27,10 @@ export const TAIL_TOKENS = 25_000
 export const SMALL_TAIL_TOKENS = 5_000
 /** Oltre questa misura l'ultimo turno non resta intero: il taglio cade al suo interno. */
 export const MAX_TAIL_TOKENS = 62_500
-/** Stima senza tokenizer. Su codice e JSON un token vale meno caratteri: la coda vera può superare la stima. */
+/** Stima senza tokenizer. Un token vero vale meno caratteri: di quanto, in una conversazione, lo dice `scaleOf`. */
 const CHARS_PER_TOKEN = 4
+/** Il massimo di `scaleOf`: un token per carattere. */
+const MAX_SCALE = 4
 
 /** Il riassunto di una compattazione di prima, della mod o del motore. */
 export function isSummary(m: SessionMessage): boolean {
@@ -112,18 +114,21 @@ function insideCut(messages: readonly SessionMessage[], from: number, budget: nu
  * l'ultimo passo da solo supera il terzo, la coda è vuota: tenerlo riempirebbe di nuovo il contesto al
  * passo dopo, e alla terza compattazione di fila il motore ferma il turno («Autocompact is thrashing»,
  * visto in 3 corse su 16 con letture da 24 000 token in una finestra da 80 000).
+ *
+ * `scale` dice di quanto i token veri superano la stima (`scaleOf`): i tre limiti sono in token veri, e
+ * qui si dividono per lei. Il terzo di `mustShrink` è un rapporto tra stime, e non cambia.
  */
-export function chooseCut(messages: readonly SessionMessage[], keep?: number, mustShrink = false): number {
+export function chooseCut(messages: readonly SessionMessage[], keep?: number, mustShrink = false, scale = 1): number {
   const starts = messages.flatMap((m, i) => (isPrompt(m) ? [i] : []))
   if (keep !== undefined) return keep === 0 ? messages.length : (starts[starts.length - keep] ?? 0)
   const from: number[] = new Array(messages.length + 1).fill(0)
   for (let i = messages.length - 1; i >= 0; i--) from[i] = from[i + 1]! + tokensOf(messages[i]!)
   const cap = mustShrink ? from[0]! / 3 : Infinity
-  const budget = Math.min(TAIL_TOKENS, cap)
+  const budget = Math.min(TAIL_TOKENS / scale, cap)
   const last = starts.at(-1) ?? 0
   let cut = last
-  if (from[last]! > Math.min(MAX_TAIL_TOKENS, cap)) cut = insideCut(messages, last, budget)
-  else if (from[last]! <= Math.min(SMALL_TAIL_TOKENS, cap)) {
+  if (from[last]! > Math.min(MAX_TAIL_TOKENS / scale, cap)) cut = insideCut(messages, last, budget)
+  else if (from[last]! <= Math.min(SMALL_TAIL_TOKENS / scale, cap)) {
     for (let n = starts.length - 2; n >= 0 && from[starts[n]!]! <= budget; n--) cut = starts[n]!
   }
   if (mustShrink && !hasWork(messages.slice(0, cut))) cut = insideCut(messages, 0, budget)
@@ -172,8 +177,52 @@ export function isCommand(m: SessionMessage): boolean {
   return m.role === 'user' && m.text.trimStart().startsWith(COMMAND_PROMPT)
 }
 
-/** Un messaggio nella forma che va al modello (`$.session.messages({ as: 'api' })`): di ogni blocco qui serve il testo. */
-export type ApiRow = { role: 'user' | 'assistant'; content: readonly { type: string; text?: unknown }[] }
+/** Un blocco della forma API: il suo tipo, e i campi che quel tipo ha nell'API. */
+type ApiBlock = { type: string; [field: string]: unknown }
+
+/** Un messaggio nella forma che va al modello (`$.session.messages({ as: 'api' })`). */
+export type ApiRow = { role: 'user' | 'assistant'; content: readonly ApiBlock[] }
+
+/**
+ * I caratteri di un blocco della forma API, contati come `tokensOf` conta un messaggio. 0 per ciò che non
+ * porta testo leggibile: le immagini, i documenti, il thinking cifrato (ha solo la firma).
+ */
+function charsOf(b: ApiBlock): number {
+  if (typeof b.text === 'string') return b.text.length
+  if (typeof b.thinking === 'string') return b.thinking.length
+  if (b.type === 'tool_use') return String(b.name).length + JSON.stringify(b.input).length
+  if (b.type !== 'tool_result') return 0
+  if (typeof b.content === 'string') return b.content.length
+  return Array.isArray(b.content) ? b.content.reduce((sum: number, c: ApiBlock) => sum + charsOf(c), 0) : 0
+}
+
+/**
+ * Di quanto i token veri superano la stima di `tokensOf` in questa conversazione: il fattore per cui
+ * `chooseCut` divide i suoi limiti. `real` sono i token dei messaggi che l'ultima risposta ha letto, come
+ * li conta il motore (la riga «Messages» di /context); `api` è la conversazione nella forma che va al modello.
+ *
+ * I token veri si confrontano coi caratteri della forma API, non con quelli di `e.messages`: nei token
+ * veri c'è anche ciò che `e.messages` non porta (le istruzioni dei comandi, i promemoria, gli allegati) e
+ * che in coda non resta. Diviso per i soli messaggi che l'hook riceve, il fattore verrebbe troppo alto e
+ * la coda più piccola del limite. Si contano i messaggi prima dell'ultima risposta: sono quelli che ha
+ * letto.
+ *
+ * Misurato: in una sessione di prova con haiku (letture di numeri, prosa e codice) il fattore è 1,77 e la
+ * coda tenuta pesa 24 556 token veri su 25 000; a stima la conversazione stava tutta nella coda. Il thinking
+ * cifrato non ha caratteri da contare, solo la firma, e i suoi token ricadono sul resto: in una sessione
+ * vera dove pesava circa un quarto del contesto il fattore viene 2,6-2,7 contro 2,0 della coda, che così
+ * resta sotto il limite di un quarto (diviso per i soli messaggi dell'hook sarebbe stato 3,3-3,5).
+ *
+ * Sta tra 1 e MAX_SCALE: sotto 1 la coda supererebbe quella della stima da sola; sopra, nel conteggio pesa
+ * ciò che non ha caratteri (immagini, thinking cifrato) o la forma API è troncata. 1 quando il motore non
+ * ha il conteggio.
+ */
+export function scaleOf(real: number | undefined, api: readonly ApiRow[]): number {
+  const last = api.findLastIndex(m => m.role === 'assistant')
+  const chars = api.slice(0, Math.max(last, 0)).reduce((sum, m) => sum + m.content.reduce((s, b) => s + charsOf(b), 0), 0)
+  if (!real || !chars) return 1
+  return Math.min(MAX_SCALE, Math.max(1, (real * CHARS_PER_TOKEN) / chars))
+}
 
 /** Ciò che il motore mette tra i blocchi di un messaggio user e che non è una riga né un'istruzione. */
 const ENGINE_BLOCKS = ['<system-reminder>', '<local-command-caveat>']
@@ -237,16 +286,16 @@ export type Plan =
  * La decisione per una compattazione. Passano oltre: quelle dei subagenti, quelle che un'altra mod tratta
  * da sé (`/compact turn-forget …`) e quelle chieste dal motore quando nemmeno un taglio dentro il turno
  * lascia qualcosa da riassumere. Il riassunto anticipato è rifiutato: il motore lo calcolerebbe su tutta
- * la conversazione, e la mod gliene chiede uno sulla sola testa.
+ * la conversazione, e la mod gliene chiede uno sulla sola testa. `scale` va al taglio (`chooseCut`).
  */
-export function plan(e: Pick<SessionCompactInput, 'trigger' | 'agentId' | 'instructions' | 'messages'>): Plan {
+export function plan(e: Pick<SessionCompactInput, 'trigger' | 'agentId' | 'instructions' | 'messages'>, scale = 1): Plan {
   if (e.agentId !== undefined) return { kind: 'pass' }
   if (e.trigger === 'precompute') return { kind: 'skip', reason: 'vcc-compact riassume al momento della compattazione' }
   const ins = e.instructions?.trim() ?? ''
   if (FOREIGN.some(p => ins === p || ins.startsWith(`${p} `))) return { kind: 'pass' }
   const { keep, stress } = parseRequest(ins)
   const manual = e.trigger === 'manual'
-  const cut = chooseCut(e.messages, keep, !manual)
+  const cut = chooseCut(e.messages, keep, !manual, scale)
   const head = e.messages.slice(0, cut)
   if (!hasWork(head)) {
     return manual ? { kind: 'skip', reason: 'vcc-compact: niente da compattare, la conversazione sta tutta nella coda (keep:0 compatta tutto)' } : { kind: 'pass' }

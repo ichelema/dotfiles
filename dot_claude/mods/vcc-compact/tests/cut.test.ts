@@ -1,7 +1,7 @@
 // Run with: claude plugin test <cartella della mod>
 import { describe, expect, test } from 'claude-code/testing'
 import type { SessionMessage } from 'claude-code'
-import { chooseCut, isPrompt, isSummary, MAX_TAIL_TOKENS, parseRequest, plan, rebuild, SUMMARY_MARK, TAIL_TOKENS, tokensOf, typedCommand, withInstructions, type ApiRow } from '../hooks/cut'
+import { chooseCut, isPrompt, isSummary, MAX_TAIL_TOKENS, parseRequest, plan, rebuild, scaleOf, SUMMARY_MARK, TAIL_TOKENS, tokensOf, typedCommand, withInstructions, type ApiRow } from '../hooks/cut'
 
 let n = 0
 const handle = () => `h${++n}`
@@ -166,6 +166,29 @@ describe('vcc-compact: il taglio', () => {
     expect(orphans(all.slice(cut))).toEqual([])
   })
 
+  test('con la scala i limiti valgono in token veri: la coda che cresce si ferma prima', () => {
+    const all = Array.from({ length: 10 }, (_, i) => turn(String(i + 1), 2000)).flat()
+    // a stima dieci turni da 2000 stanno nel budget; se un token stimato ne vale due veri ce ne stanno sei
+    expect(chooseCut(all)).toBe(0)
+    const cut = chooseCut(all, undefined, false, 2)
+    expect(all[cut]!.text).toBe('prompt 5')
+    expect(sum(all.slice(cut)) * 2 <= TAIL_TOKENS).toBe(true)
+    expect(sum(all.slice(cut - 2)) * 2 > TAIL_TOKENS).toBe(true)
+  })
+
+  test('con la scala un ultimo turno che a stima sta nella misura massima è tagliato al suo interno', () => {
+    const all = [...turn('1', 100), ...run(40, 1000)]
+    expect(sum(all) < MAX_TAIL_TOKENS && sum(all) * 2 > MAX_TAIL_TOKENS).toBe(true)
+    expect(all[chooseCut(all)]!.text).toBe('prompt lungo')
+    const cut = chooseCut(all, undefined, false, 2)
+    expect([all[cut]!.role, all[cut - 1]!.role]).toEqual(['assistant', 'user'])
+    const tail = all.slice(cut)
+    expect(orphans(tail)).toEqual([])
+    expect(sum(tail) * 2 <= TAIL_TOKENS && sum(tail) * 2 > TAIL_TOKENS - 4200).toBe(true)
+    // keep:N conta i turni, non i token
+    expect(all[chooseCut(all, 1, false, 2)]!.text).toBe('prompt lungo')
+  })
+
   test('rebuild ricostruisce la coda senza handle e lascia fuori i messaggi rimasti vuoti', () => {
     const tail = [user('prompt 3'), bot(''), bot('guardo', 't1'), result('t1', 'uscita'), bot('fatto')]
     const out = rebuild(tail)
@@ -186,6 +209,32 @@ describe('vcc-compact: il taglio', () => {
     expect(out[7]).toEqual({ role: 'user', text: '', toolUses: [], toolResults: [{ tool_use_id: 't2', text: 'uscita', isError: false }] })
     // una coda tutta dentro il turno in corso, senza il suo prompt
     expect(rebuild([thinking, call, result('t2')]).slice(0, 2)).toEqual([thinking, call])
+  })
+})
+
+describe('vcc-compact: la scala della stima', () => {
+  const x = (chars: number) => 'x'.repeat(chars)
+  const image = { type: 'image', source: { type: 'base64', data: x(9000) } }
+  // prima dell'ultima risposta: 381 + 40 + 19 + 360 + 200 = 1000 caratteri, cioè 250 token stimati
+  const api: ApiRow[] = [
+    { role: 'user', content: [{ type: 'text', text: x(381) }] },
+    { role: 'assistant', content: [{ type: 'thinking', thinking: x(40), signature: x(5000) }, { type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'x' } }] },
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: x(360) }, { type: 'tool_result', tool_use_id: 't2', content: [{ type: 'text', text: x(200) }, image] }, image] },
+    { role: 'assistant', content: [{ type: 'text', text: x(700) }] },
+    { role: 'user', content: [{ type: 'text', text: x(700) }] },
+  ]
+
+  test('scaleOf divide i token veri per la stima di ciò che l\'ultima risposta ha letto: testo, thinking, chiamate e risultati, non le immagini', () => {
+    expect(scaleOf(500, api)).toBe(2)
+    expect(scaleOf(375, api)).toBe(1.5)
+  })
+
+  test('scaleOf sta tra 1 e 4, e vale 1 senza il conteggio o senza una risposta', () => {
+    expect(scaleOf(5000, api)).toBe(4)
+    expect(scaleOf(100, api)).toBe(1)
+    expect(scaleOf(undefined, api)).toBe(1)
+    expect(scaleOf(500, [])).toBe(1)
+    expect(scaleOf(500, [api[0]!])).toBe(1)
   })
 })
 
@@ -306,6 +355,20 @@ describe('vcc-compact: la decisione', () => {
     const long = plan({ trigger: 'auto', messages: run(200, 1000) })
     if (long.kind !== 'compact') throw new Error(long.kind)
     expect(sum(long.tail) <= TAIL_TOKENS && sum(long.tail) > TAIL_TOKENS - 2000).toBe(true)
+  })
+
+  test('la scala arriva al taglio: cambia i limiti in token, non il terzo di una compattazione chiesta dal motore', () => {
+    const turns = Array.from({ length: 10 }, (_, i) => turn(String(i + 1), 2000)).flat()
+    expect(plan({ trigger: 'manual', messages: turns }).kind).toBe('skip')
+    const p = plan({ trigger: 'manual', messages: turns }, 2)
+    if (p.kind !== 'compact') throw new Error(p.kind)
+    expect(p.tail[0]!.text).toBe('prompt 5')
+    const long = plan({ trigger: 'auto', messages: run(200, 1000) }, 2)
+    if (long.kind !== 'compact') throw new Error(long.kind)
+    expect(sum(long.tail) * 2 <= TAIL_TOKENS && sum(long.tail) * 2 > TAIL_TOKENS - 4200).toBe(true)
+    // qui il terzo è più stretto del limite, con o senza scala
+    const short = run(20, 1000)
+    expect(plan({ trigger: 'auto', messages: short }, 2)).toEqual(plan({ trigger: 'auto', messages: short }))
   })
 
   test('un ultimo turno intero resta in una compattazione chiesta dal motore solo se sta in un terzo', () => {
