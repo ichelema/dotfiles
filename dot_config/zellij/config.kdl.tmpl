@@ -315,6 +315,7 @@ plugins {
         density "comfortable"
         ledger false   // nasconde "─ earlier ─" (PR #88, solo nel wasm locale)
         session_tree true   // sotto ogni sessione peer (anche VPS via mirror) l'albero tab/pane
+        autocompact false   // ogni sessione parte espansa, si comprime solo col click su ▾ (ICH-655)
     }
     // zj-radar: managed plugin alias end
 {{- end }}
