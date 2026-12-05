@@ -200,6 +200,22 @@ for (const [toolStyle, gap] of [['hide', 1], ['chat', undefined]] as const) {
   })
 }
 
+// local: il riassunto di vcc-compact arriva come una riga user senza origine, ma non è un prompt della persona
+test('vcc-compact: the summary row of a compaction is handed on, not drawn as a prompt', { options: { promptStyle: 'framed' } }, async ($, on) => {
+  engine(on)
+  const row = (text: string) =>
+    $.ui.mount({ plugin: 'prismantis', component: 'UserMessage', props: { text, origin: { kind: 'unclassified' } as never, isExpanded: false }, viewport: { columns: 80, rows: 10 }, surface: 'terminal' })
+  const summary = await row('[vcc-compact] Summary of the earlier part of this conversation.\n\n[Transcript]\n[user] ciao (#1)')
+  expect(await summary.find({ type: 'Text', text: /^engine$/ })).toBeDefined()
+  expect(await summary.find({ key: 'framed' })).toBeUndefined()
+  await summary.unmount()
+  // ogni altra riga senza origine resta un prompt, nel suo riquadro
+  const prompt = await row('ciao')
+  expect(await prompt.find({ key: 'framed' })).toBeDefined()
+  expect(await prompt.find({ type: 'Text', text: /^engine$/ })).toBeUndefined()
+  await prompt.unmount()
+})
+
 // local: promptMaxColumns limita la larghezza del riquadro di promptStyle framed
 const mountPrompt = ($: Engine, columns: number) =>
   $.ui.mount({ plugin: 'prismantis', component: 'UserMessage', props: { text: 'ciao', origin: { kind: 'composer' } as never, isExpanded: true }, viewport: { columns, rows: 10 }, surface: 'terminal' })
