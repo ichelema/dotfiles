@@ -273,6 +273,20 @@ describe('vcc-compact: il testo del riassunto', () => {
     expect(parse(`${SUMMARY_MARK} riassunto senza sezioni`)).toEqual(empty())
   })
 
+  test('i file di regole stanno tra le sezioni, col loro testo prima del racconto; parse e merge ne tengono l\'elenco', () => {
+    const s = { ...sections(), binding: ['/r/regole.md', '/r/piano.md'] }
+    // il testo di un file può avere i suoi separatori e i suoi titoli
+    const text = compose('racconto', s, '/a', [{ path: '/r/regole.md', text: '# Regole\n1. Prima la spec.\n\n---\n\n[Commits]\n- finto\n' }])
+    expect(text.includes('\n\n[Binding Files]\nFiles whose rules and instructions still apply. The current text of each follows these sections, unless its line says otherwise.\n- /r/regole.md\n- /r/piano.md (not attached: read it again in full before you act on it)\n\n[Commits]\n')).toBe(true)
+    expect(text.endsWith('\n[assistant] Fatto. (#8)\n\n---\n\n[Binding File] /r/regole.md\n# Regole\n1. Prima la spec.\n\n---\n\n[Commits]\n- finto\n\n---\n\nracconto')).toBe(true)
+    expect(parse(text)).toEqual(s)
+    // alla compattazione dopo: prima i file nominati adesso, poi quelli di prima, senza doppioni
+    expect(merge(parse(text), { ...empty(), binding: ['/r/piano.md', '/r/nuovo.md'] }).binding).toEqual(['/r/piano.md', '/r/nuovo.md', '/r/regole.md'])
+    // senza file di regole il testo è quello di sempre
+    expect(compose('racconto', sections(), '/a', [])).toBe(compose('racconto', sections(), '/a'))
+    expect(render(sections()).includes('Binding')).toBe(false)
+  })
+
   test('senza sezioni compose non mette il separatore', () => {
     expect(compose('racconto', empty())).toBe(`${SUMMARY_MARK} Summary of the earlier part of this conversation, which is no longer in the context.\n\nracconto`)
   })

@@ -7,7 +7,8 @@
  * MIT, Copyright (c) 2026 trytofly94. Qui cambia questo: il passaggio di consegne non sostituisce tutta la conversazione, perché la coda
  * resta dopo di lui parola per parola, e non elenca file, commit e messaggi della persona, che la mod
  * estrae da sé (`summary.ts`). In più ha una sezione per le istruzioni della persona ancora valide: il
- * riassunto del motore le tiene, la scaletta di partenza no.
+ * riassunto del motore le tiene, la scaletta di partenza no. E chiude con l'elenco dei file di regole letti
+ * nella conversazione: la mod lo toglie dal racconto (`bindingOf`) e di quei file rimette il testo.
  */
 import type { SessionMessage } from 'claude-code'
 import { isPrompt } from './cut'
@@ -25,6 +26,13 @@ export const OUTLINE = [
   '9. FILES AND COMMITS TOUCHED: what changed in each and why.',
   '10. VERIFY: the command that shows whether the state is what this says.',
 ]
+
+/** Il titolo che, in fondo al passaggio di consegne, apre l'elenco dei file di regole (`bindingOf`). */
+const BINDING_TITLE = 'BINDING FILES'
+/** La riga di quel titolo, comunque il modello la vesta (`## BINDING FILES`, `**BINDING FILES:**`). */
+const BINDING_LINE = new RegExp(String.raw`^[\s#*_]*${BINDING_TITLE}\b`, 'i')
+/** Una riga dell'elenco: un punto, o un numero seguito da un percorso (un numero da solo apre una sezione della scaletta). */
+const BINDING_ITEM = /^\s*(?:[-*•]\s|\d+\.\s+[`'"]?[/~])/
 
 /** Ciò che della conversazione resta dopo il passaggio di consegne, detto a chi lo scrive. */
 function stays(tail: readonly SessionMessage[]): string {
@@ -51,6 +59,24 @@ export function handoffPrompt(tail: readonly SessionMessage[], stress?: string):
     '',
     'Outline. Every section must appear, with "nothing" if that is the answer:',
     ...OUTLINE,
+    '',
+    `After the outline, only if earlier in this conversation you read with the Read tool a file whose text is rules or instructions that the rest of the work must follow (project rules, conventions, a plan or a spec the user said to follow): end with a line "${BINDING_TITLE}:" and under it one line per file, "- " and its absolute path, the most important first. Not the files you only consulted (code, data, documents), and not CLAUDE.md or other files the system loads by itself. The current text of those files is attached to the handoff automatically: do not copy their rules out.`,
     ...(stress ? ['', `When compacting, the user asked to stress: ${stress}`] : []),
   ].join('\n')
+}
+
+/**
+ * L'elenco dei file di regole che chiude un passaggio di consegne: il racconto senza l'elenco, e i file che
+ * nomina. Vale solo un percorso tra quelli di `known`, i file che la conversazione ha letto davvero: la mod
+ * ne rilegge il testo dal disco, e un percorso scritto dal modello non basta a farle aprire un file. Di una
+ * riga conta il percorso più lungo che contiene, così non importa come il modello la scrive attorno.
+ */
+export function bindingOf(handoff: string, known: readonly string[]): { narrative: string; paths: string[] } {
+  const lines = handoff.split('\n')
+  const at = lines.findLastIndex(l => BINDING_LINE.test(l))
+  if (at < 0) return { narrative: handoff, paths: [] }
+  let end = at + 1
+  while (end < lines.length && (!lines[end]!.trim() || BINDING_ITEM.test(lines[end]!))) end++
+  const paths = lines.slice(at, end).flatMap(line => known.filter(p => line.includes(p)).sort((a, b) => b.length - a.length).slice(0, 1))
+  return { narrative: [...lines.slice(0, at), ...lines.slice(end)].join('\n').trim(), paths: [...new Set(paths)] }
 }

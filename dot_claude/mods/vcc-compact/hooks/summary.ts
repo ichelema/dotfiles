@@ -2,8 +2,9 @@
  * Ciò che il riassunto porta senza chiedere a un modello: i file toccati, i commit, i messaggi della
  * persona e una trascrizione breve, una riga per evento, coi numeri `#N` dell'archivio. Si estraggono dai
  * messaggi che escono dal contesto (`extract`), si fondono con le sezioni del riassunto di prima (`parse`,
- * `merge`) e finiscono nel testo del riassunto, prima del racconto (`compose`). Solo funzioni pure: le prova
- * `tests/summary.test.ts`.
+ * `merge`) e finiscono nel testo del riassunto, prima del racconto (`compose`). Fa eccezione l'elenco dei
+ * file di regole: non si estrae, lo nomina chi scrive il racconto (`bindingOf` in `handoff.ts`). Solo
+ * funzioni pure: le prova `tests/summary.test.ts`.
  *
  * Sezioni, tetti e lettura dei commit vengono da pi-vcc (https://github.com/sting8k/pi-vcc), licenza MIT,
  * Copyright (c) 2026 sting8k. Qui cambia questo:
@@ -20,6 +21,8 @@ import { SUMMARY_MARK } from './cut'
 export type Capped = { earlier: number; items: string[] }
 export type FileKind = 'modified' | 'created' | 'read'
 export type Sections = Record<FileKind, Capped> & {
+  /** I file di regole da seguire ancora, il più importante per primo: il loro testo torna a ogni compattazione (`compose`). */
+  binding: string[]
   /** `hash: oggetto`, o il solo oggetto quando l'uscita di git non dice l'hash. */
   commits: string[]
   userMessages: string[]
@@ -33,6 +36,14 @@ export const MAX_TRANSCRIPT_LINES = 120
 /** La trascrizione ha anche un tetto in caratteri: 120 righe lunghe peserebbero più del riassunto. */
 export const MAX_TRANSCRIPT_CHARS = 16_000
 export const MAX_TOOLS_PER_STEP = 8
+/** Di quanti file di regole torna il testo nel riassunto. */
+export const MAX_BINDING_FILES = 3
+/** Il tetto dei loro testi insieme: circa 10 000 token veri, ai 2,5 caratteri per token misurati sulla prosa. */
+export const MAX_BINDING_CHARS = 24_000
+/** Un file di regole e il suo testo di adesso. */
+export type BoundFile = { path: string; text: string }
+/** In coda alla riga di un file di regole il cui testo non torna: non si legge più, non sta nei tetti. */
+const NOT_ATTACHED = ' (not attached: read it again in full before you act on it)'
 const USER_MESSAGE_CHARS = 300
 const TOOL_ARG_CHARS = 240
 
@@ -46,6 +57,7 @@ export const empty = (): Sections => ({
   modified: { earlier: 0, items: [] },
   created: { earlier: 0, items: [] },
   read: { earlier: 0, items: [] },
+  binding: [],
   commits: [],
   userMessages: [],
   transcript: { earlier: 0, items: [] },
@@ -351,6 +363,8 @@ export function merge(before: Sections, fresh: Sections): Sections {
     const over = Math.max(0, all.length - MAX_FILES)
     out[k] = { earlier: before[k].earlier + fresh[k].earlier + over, items: all.slice(over) }
   }
+  // un file di regole resta finché dura la sessione: quelli nominati adesso vengono prima
+  out.binding = [...new Set([...fresh.binding, ...before.binding])]
   out.commits = dedupCommits([...before.commits, ...fresh.commits]).slice(-MAX_COMMITS)
   // un messaggio ripetuto conta come nuovo: va in fondo
   const said = [...before.userMessages, ...fresh.userMessages]
@@ -359,12 +373,19 @@ export function merge(before: Sections, fresh: Sections): Sections {
   return out
 }
 
-/** Le sezioni come testo: `[Titolo]` e le sue righe, una riga vuota tra una sezione e l'altra e nessuna dentro. */
-export function render(s: Sections): string {
+/**
+ * Le sezioni come testo: `[Titolo]` e le sue righe, una riga vuota tra una sezione e l'altra e nessuna dentro.
+ * `attached` sono i file di regole il cui testo segue le sezioni: gli altri lo dicono nella loro riga.
+ */
+export function render(s: Sections, attached: readonly string[] = []): string {
   const files = KINDS.filter(k => s[k].items.length).map(k => `- ${FILE_TITLE[k]}: ${s[k].earlier ? `(+${s[k].earlier} earlier) ` : ''}${s[k].items.join(', ')}`)
   const lines = s.transcript.items.length ? [...(s.transcript.earlier ? [`...(${s.transcript.earlier} earlier lines omitted)`] : []), ...s.transcript.items] : []
+  const binding = s.binding.length
+    ? ['Files whose rules and instructions still apply. The current text of each follows these sections, unless its line says otherwise.', ...s.binding.map(p => `- ${p}${attached.includes(p) ? '' : NOT_ATTACHED}`)]
+    : []
   const sections: [string, string[]][] = [
     ['Files And Changes', files],
+    ['Binding Files', binding],
     ['Commits', s.commits.map(c => `- ${c}`)],
     ['User Messages', s.userMessages.map(m => `- ${m}`)],
     ['Transcript', lines],
@@ -377,12 +398,17 @@ export function render(s: Sections): string {
  * fondo: finisce con ciò che era in corso e con come proseguire, ed è ciò che si legge subito prima dei
  * messaggi rimasti. `archive` è la cartella dove stanno i messaggi che i `#N` nominano; senza, la riga non
  * cita né lei né il tool che li rilegge.
+ *
+ * `files` sono i file di regole (`s.binding`) di cui torna il testo, tra le sezioni e il racconto: usciti
+ * dal contesto, di loro restava ciò che il racconto ne diceva (visto: 5 punti su 25 regole, e «lette per
+ * intero»), e il modello li rileggeva solo se gli veniva in mente.
  */
-export function compose(narrative: string, s: Sections, archive?: string): string {
+export function compose(narrative: string, s: Sections, archive?: string, files: readonly BoundFile[] = []): string {
   const note = `${SUMMARY_MARK} Summary of the earlier part of this conversation, which is no longer in the context.`
     + (archive ? ` Those messages are archived with their numbers: a (#N) below names the message a line comes from. When you need the exact text of something this summary only mentions, read it back with the tool ${RECALL_TOOL} (query: keywords; range: [from, to]; expand: [N] for the full text). The archive is in ${archive}.` : '')
-  const body = render(s)
-  return [note, ...(body ? [body, '---'] : []), narrative.trim()].filter(Boolean).join('\n\n')
+  const body = render(s, files.map(f => f.path))
+  const texts = files.map(f => `[Binding File] ${f.path}\n${f.text.trim()}`)
+  return [note, ...(body ? [body, '---'] : []), ...(texts.length ? [...texts, '---'] : []), narrative.trim()].filter(Boolean).join('\n\n')
 }
 
 /**
@@ -403,7 +429,8 @@ export function parse(text: string): Sections {
         const m = /^- (Modified|Created|Read): (?:\(\+(\d+) earlier\) )?(.*)$/.exec(line)
         if (m) s[m[1]!.toLowerCase() as FileKind] = { earlier: Number(m[2] ?? 0), items: m[3]!.split(', ').filter(Boolean) }
       }
-    } else if (title === '[Commits]') s.commits = items(lines)
+    } else if (title === '[Binding Files]') s.binding = items(lines).map(l => (l.endsWith(NOT_ATTACHED) ? l.slice(0, -NOT_ATTACHED.length) : l))
+    else if (title === '[Commits]') s.commits = items(lines)
     else if (title === '[User Messages]') s.userMessages = items(lines)
     else if (title === '[Transcript]') {
       const omitted = /^\.\.\.\((\d+) earlier lines omitted\)$/.exec(lines[0] ?? '')

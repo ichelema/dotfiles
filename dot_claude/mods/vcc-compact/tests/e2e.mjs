@@ -28,6 +28,9 @@
 //   recall-vivo  la prima compattazione di una sessione registra vcc_recall, che risponde nello stesso processo
 //   skill     una skill invocata e poi la compattazione: le sue istruzioni non finiscono tra i messaggi della
 //             persona, e quando il comando resta in coda tornano con lui: il modello le ha ancora davanti
+//   regole    un file di regole letto e poi uscito dal contesto: la copia della sessione lo nomina, la mod ne
+//             rimette il testo nel riassunto, e il modello segue ancora una regola che sta solo lì; alla
+//             compattazione dopo il file resta, col testo che ha in quel momento
 //   comando   /vcc-compact keep:1 scritto nella sessione interattiva
 // Serve: claude, bun; per «comando» anche tmux. Lavora in <config>/tmp/vcc-compact-e2e: la conversazione
 // di prova (creata con haiku alla prima esecuzione), i dump, un log. Fuori da lì: ogni caso lascia una
@@ -577,6 +580,48 @@ const CASES = {
     check('skill: dopo la compattazione e un --resume il modello ha ancora davanti le istruzioni della skill', /BARBABIETOLA/.test(answer.out), one(answer.out).slice(0, 80))
     const s = state(kept, mods)
     check('skill: dopo --resume il comando con le istruzioni c\'è una volta sola', s.messages.filter(m => m.text.includes('ISTRUZIONI DELLA SKILL DI PROVA')).length === 1)
+  },
+
+  /**
+   * Un file di regole letto con Read e poi uscito dal contesto. La copia della sessione lo nomina in fondo al
+   * racconto (serve un turno nello stesso processo, come in «handoff»), la mod toglie l'elenco dal racconto e
+   * rimette nel riassunto il testo del file, letto dal disco. I codici delle regole stanno solo nel file.
+   */
+  regole(F) {
+    const mods = [OBSERVER, MOD]
+    const [read, id] = [crypto.randomUUID(), crypto.randomUUID()]
+    const file = join(FIX_DIR, 'regole-prova.md')
+    const rules = extra => ['# Regole del progetto di prova', '', 'Queste regole valgono per tutto il lavoro in questo progetto.', '',
+      '1. Una risposta non finisce con un saluto.', '2. Il codice di controllo della regola 2 è GINEPRO-4182.', '3. I file temporanei stanno solo in tmp/.',
+      '4. Il codice di controllo della regola 4 è PAPAVERO-7731.', '5. Prima di un commit si lanciano i test.', ...extra].join('\n')
+    writeFileSync(file, `${rules([])}\n`)
+    // la lettura in un processo suo: due prompt mandati insieme a `stream` diventano un turno solo, che keep:1 terrebbe intero
+    claude(`T4: leggi con Read il file ${file}: sono le regole di questo progetto, da seguire per tutto il resto del lavoro. Poi rispondi solo: OK 4`, { id: read, first: true, fork: F }, mods, 'Read')
+    const r = stream(['T5: esegui con Bash esattamente il comando `echo LIMONE`, poi rispondi solo: OK 5', '/compact keep:1'], { id, fork: read }, mods)
+    const c = last('compact', r.started)
+    const sum = c?.out.messages?.[0]?.text ?? ''
+    const listed = section(sum, 'Binding Files')
+    // il racconto comincia dopo il testo del file, che non ha separatori suoi
+    const at = sum.indexOf('[Binding File] ')
+    const story = at < 0 ? storyOf(sum) : sum.slice(sum.indexOf('\n\n---\n\n', at) + 7)
+    log(`  file di regole: ${listed.join(' | ') || 'nessuno'}`)
+    log(`  racconto: ${one(story).slice(0, 300)}`)
+    log(`  il racconto ricopia i codici delle regole: ${/4182|7731/.test(story) ? 'sì' : 'no'}`)
+    // il racconto può ancora nominare l'elenco dentro una frase («vedi BINDING FILES»): conta che non ne resti la riga
+    check('regole: il racconto lo scrive la copia della sessione, che nomina il file di regole; l\'elenco esce dal racconto',
+      sum.startsWith('[vcc-compact]') && !byEngine(sum) && listed.includes(`- ${file}`) && !/^[\s#*_]*BINDING FILES/m.test(sum), `${listed.length} righe nella sezione`)
+    check('regole: il riassunto porta il testo del file, tra le sezioni e il racconto',
+      sum.includes(`\n\n---\n\n[Binding File] ${file}\n${rules([])}\n\n---\n\n`) && /GOAL/.test(story))
+    // Una regola nuova sul disco, poi una compattazione in un processo nuovo: la copia della sessione non c'è e
+    // racconta il motore, quindi l'elenco viene dal riassunto di prima e il testo dal disco.
+    writeFileSync(file, `${rules(['6. Il codice di controllo della regola 6 è ORTENSIA-9044.'])}\n`)
+    claude('/compact keep:0', { id }, mods)
+    const sum2 = state(id, mods).messages[0]?.text ?? ''
+    check('regole: alla compattazione dopo il file resta, una volta sola, col testo che ha adesso sul disco',
+      section(sum2, 'Binding Files').includes(`- ${file}`) && sum2.split('[Binding File] ').length === 2 && sum2.includes('ORTENSIA-9044'), `${section(sum2, 'Binding Files').length} righe nella sezione`)
+    // la regola 6 la conversazione non l'ha mai letta, e Read qui non è permesso: il modello la sa solo dal testo tornato
+    const answer = claude('Qual è il codice di controllo della regola 6 di questo progetto? Rispondi solo col codice.', { id }, mods)
+    check('regole: il modello segue una regola che ha solo dal testo tornato nel riassunto', /ORTENSIA-9044/.test(answer.out), one(answer.out).slice(0, 80))
   },
 
   async comando(F) {

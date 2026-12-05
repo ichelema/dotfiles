@@ -4,8 +4,8 @@ import type { SessionCompactInput, SessionCompactResult, SessionMessage } from '
 import { number } from '../hooks/archive'
 import { compact, RESUME_NOTE, type Deps } from '../hooks/compact'
 import { SUMMARY_MARK } from '../hooks/cut'
-import { OUTLINE } from '../hooks/handoff'
-import { parse } from '../hooks/summary'
+import { bindingOf, OUTLINE } from '../hooks/handoff'
+import { MAX_BINDING_CHARS, parse } from '../hooks/summary'
 
 let n = 0
 const handle = () => `h${++n}`
@@ -51,6 +51,9 @@ function fake(over: Partial<Deps> = {}) {
     real: async () => {
       seen.real++
       return undefined
+    },
+    read: async path => {
+      throw new Error(`nessun file finto per ${path}`)
     },
     log: text => {
       seen.logs.push(text)
@@ -107,6 +110,7 @@ describe('vcc-compact: il racconto del riassunto', () => {
     const [prompt, ...more] = seen.prompts
     expect(more).toEqual([])
     expect(OUTLINE.every(line => prompt!.includes(line))).toBe(true)
+    expect(prompt!.includes('end with a line "BINDING FILES:" and under it one line per file')).toBe(true)
     expect(prompt!.includes('begins «richiesta numero 3» onward stays, word for word')).toBe(true)
     expect(prompt!.endsWith('When compacting, the user asked to stress: tieni il piano')).toBe(true)
     const all = fake()
@@ -265,6 +269,86 @@ describe('vcc-compact: la stima dei token', () => {
     const r = await compact(deps, { trigger: 'manual', messages: [...ten(), user(COMMAND), bot('fatto')] }, engine().next)
     expect(done(r).messages.some(m => m.text === COMMAND)).toBe(true)
     expect(reads()).toBe(1)
+  })
+})
+
+describe('vcc-compact: i file di regole', () => {
+  const RULES = '# Regole\n1. Prima la spec, poi il fix.\n2. Mai toccare master.'
+  /** Un passaggio di consegne che chiude con l'elenco dei file di regole. */
+  const naming = (...lines: string[]) => async () => `${HANDOFF}\n\nBINDING FILES:\n${lines.join('\n')}`
+  /** Il disco finto: i file che ci sono, e quelli che la mod ha letto. */
+  const disk = (files: Record<string, string>) => {
+    const opened: string[] = []
+    const read = async (path: string) => {
+      opened.push(path)
+      if (!(path in files)) throw new Error('ENOENT')
+      return files[path]!
+    }
+    return { read, opened }
+  }
+  const blocks = (text: string) => text.split('\n').filter(l => l.startsWith('[Binding File] ')).map(l => l.slice(15))
+
+  test('un file di regole letto nella testa torna nel riassunto col testo che ha adesso, e l\'elenco esce dal racconto', async () => {
+    const { deps, seen } = fake({ handoff: naming('- /r/f1.ts'), read: disk({ '/r/f1.ts': `${RULES}\n` }).read })
+    const r = done(await compact(deps, { trigger: 'manual', instructions: 'keep:1', messages: three() }, engine().next))
+    const text = r.messages[0]!.text
+    expect(parse(text).binding).toEqual(['/r/f1.ts'])
+    expect(text.includes('\n- /r/f1.ts\n\n[User Messages]\n')).toBe(true)
+    expect(text.endsWith(`\n\n---\n\n[Binding File] /r/f1.ts\n${RULES}\n\n---\n\n${HANDOFF}`)).toBe(true)
+    expect(text.includes('BINDING FILES')).toBe(false)
+    expect(seen.logs).toEqual([])
+  })
+
+  test('vale solo un file che la testa ha letto: non uno della coda, non uno che il modello nomina soltanto, non una lettura negata', async () => {
+    const { read, opened } = disk({ '/r/f2.ts': RULES, '/r/f3.ts': RULES, '/etc/passwd': 'root', '/r/segreto.ts': 'chiave' })
+    const denied: SessionMessage[] = [
+      user('richiesta numero 0'),
+      bot('', ['d1', 'Read', { file_path: '/r/segreto.ts' }]),
+      { ...result('d1'), toolResults: [{ tool_use_id: 'd1', text: 'Permission to use Read has been denied.', isError: true }] },
+      bot('lettura negata'),
+    ]
+    const { deps } = fake({ handoff: naming('- /r/f3.ts', '- /etc/passwd', '- /r/segreto.ts', '- `/r/f2.ts` (le convenzioni)'), read })
+    const r = done(await compact(deps, { trigger: 'manual', instructions: 'keep:1', messages: [...denied, ...three()] }, engine().next))
+    expect(parse(r.messages[0]!.text).binding).toEqual(['/r/f2.ts'])
+    expect(opened).toEqual(['/r/f2.ts'])
+  })
+
+  test('un file che non si legge, o che non sta nei tetti, resta nell\'elenco con la riga che dice di rileggerlo', async () => {
+    // sette turni: la testa ne ha letti sei. f2 manca dal disco, f3 è più grande del tetto, f6 è il quarto che ci starebbe
+    const { read } = disk({ '/r/f1.ts': RULES, '/r/f3.ts': 'x'.repeat(MAX_BINDING_CHARS), '/r/f4.ts': 'quarto', '/r/f5.ts': 'quinto', '/r/f6.ts': 'sesto' })
+    const { deps, seen } = fake({ handoff: naming(...[1, 2, 3, 4, 5, 6].map(i => `- /r/f${i}.ts`)), read })
+    const r = done(await compact(deps, { trigger: 'manual', instructions: 'keep:1', messages: [1, 2, 3, 4, 5, 6, 7].flatMap(turn) }, engine().next))
+    const text = r.messages[0]!.text
+    expect(parse(text).binding).toEqual([1, 2, 3, 4, 5, 6].map(i => `/r/f${i}.ts`))
+    expect(blocks(text)).toEqual(['/r/f1.ts', '/r/f4.ts', '/r/f5.ts'])
+    for (const i of [2, 3, 6]) expect(text.includes(`\n- /r/f${i}.ts (not attached: read it again in full before you act on it)\n`), `f${i}`).toBe(true)
+    for (const i of [1, 4, 5]) expect(text.includes(`\n- /r/f${i}.ts\n`), `f${i}`).toBe(true)
+    expect(seen.logs).toEqual(['file di regole non riletto (/r/f2.ts): Error: ENOENT'])
+  })
+
+  test('alla compattazione dopo i file di regole restano, anche se nessuno li nomina più, col testo di quel momento', async () => {
+    const files = { '/r/f1.ts': RULES }
+    const first = done(await compact(fake({ handoff: naming('- /r/f1.ts'), read: disk(files).read }).deps, { trigger: 'manual', instructions: 'keep:1', messages: three() }, engine().next))
+    const after = [...first.messages.map(m => ({ ...m, handle: handle() })), ...turn(4)]
+    files['/r/f1.ts'] = `${RULES}\n3. Una regola nuova.`
+    // racconta il motore, che un elenco non lo scrive
+    const second = done(await compact(fake({ handoff: silent, read: disk(files).read }).deps, { trigger: 'manual', instructions: 'keep:1', messages: after }, engine().next))
+    const text = second.messages[0]!.text
+    expect(parse(text).binding).toEqual(['/r/f1.ts'])
+    expect(blocks(text)).toEqual(['/r/f1.ts'])
+    expect(text.includes('\n3. Una regola nuova.\n\n---\n\n')).toBe(true)
+    expect(text.endsWith(CORE)).toBe(true)
+  })
+
+  test('bindingOf toglie l\'elenco dal racconto comunque sia scritto, e tiene solo i file noti', () => {
+    const known = ['/r/regole.md', '/r/regole.md.bak', '/r/con spazi/piano.md']
+    expect(bindingOf(`${HANDOFF}\n\n## BINDING FILES\n\n1. \`/r/con spazi/piano.md\`: il piano\n* /r/regole.md.bak\n- /altro/file.md\n\nCoda del racconto.`, known))
+      .toEqual({ narrative: `${HANDOFF}\n\nCoda del racconto.`, paths: ['/r/con spazi/piano.md', '/r/regole.md.bak'] })
+    expect(bindingOf(HANDOFF, known)).toEqual({ narrative: HANDOFF, paths: [] })
+    expect(bindingOf(`${HANDOFF}\nBINDING FILES: nothing`, known)).toEqual({ narrative: HANDOFF, paths: [] })
+    expect(bindingOf(`${HANDOFF}\n**BINDING FILES:** /r/regole.md`, known)).toEqual({ narrative: HANDOFF, paths: ['/r/regole.md'] })
+    // un elenco scritto prima della fine non si porta via le sezioni numerate che lo seguono
+    expect(bindingOf('1. GOAL: x\nBINDING FILES:\n- /r/regole.md\n10. VERIFY: bun test /r', known)).toEqual({ narrative: '1. GOAL: x\n10. VERIFY: bun test /r', paths: ['/r/regole.md'] })
   })
 })
 

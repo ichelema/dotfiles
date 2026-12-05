@@ -9,7 +9,8 @@
  *
  * Il riassunto che resta nella conversazione è della mod (`compact.ts`): i file toccati, i commit, i
  * messaggi della persona e una trascrizione breve, estratti dai messaggi che escono (`summary.ts`), poi il
- * racconto, che scrive una copia della sessione (`handoff.ts`) o, se non risponde, il motore. I messaggi
+ * racconto, che scrive una copia della sessione (`handoff.ts`) o, se non risponde, il motore. Dei file di
+ * regole che la conversazione ha letto, e che quella copia nomina, torna il testo, riletto dal disco. I messaggi
  * usciti finiscono numerati nell'archivio della mod (`archive.ts`), e la trascrizione li nomina coi loro
  * `#N`: il modello li rilegge col tool `vcc_recall` (`recall.ts`). Quando il motore compatta a metà turno,
  * la mod lascia al modello una nota di ripresa. Gli archivi delle sessioni ferme da più giorni di quanti il
@@ -107,6 +108,7 @@ function deps($: EngineInterface): Deps {
       const { context } = await $.session.usage({ breakdown: 'summary' })
       return context.tokens === undefined ? undefined : context.breakdown?.categories.find(c => c.id === 'messages')?.tokens
     },
+    read: path => $.fs.read(path),
     log: text => $.ui.log(text),
   }
 }

@@ -14,8 +14,8 @@
 import type { SessionCompacted, SessionCompactInput, SessionCompactResult, SessionMessage } from 'claude-code'
 import { number, type Entry } from './archive'
 import { isCommand, isSummary, parseRequest, plan, rebuild, scaleOf, withInstructions, type ApiRow } from './cut'
-import { handoffPrompt } from './handoff'
-import { compose, empty, extract, lastRef, merge, parse } from './summary'
+import { bindingOf, handoffPrompt } from './handoff'
+import { compose, empty, extract, lastRef, MAX_BINDING_CHARS, MAX_BINDING_FILES, merge, parse, type BoundFile, type Sections } from './summary'
 
 export type Deps = {
   /** Il passaggio di consegne che una copia della sessione scrive rispondendo a `prompt`; undefined quando non risponde. */
@@ -31,7 +31,43 @@ export type Deps = {
   api: () => Promise<readonly ApiRow[]>
   /** I token veri dei messaggi che l'ultima risposta ha letto (la riga «Messages» di /context); undefined se il motore non li ha. */
   real: () => Promise<number | undefined>
+  /** Il testo di un file com'è adesso sul disco. */
+  read: (path: string) => Promise<string>
   log: (text: string) => void
+}
+
+/**
+ * I file che la testa ha letto col tool Read: coi file di regole di prima, i soli di cui la mod rilegge il
+ * testo. Una lettura negata o fallita non conta: il modello quel file non l'ha avuto, e la mod, che legge
+ * senza chiedere permessi, non glielo dà.
+ */
+function readPaths(head: readonly SessionMessage[]): string[] {
+  const done = new Set(head.flatMap(m => m.toolResults ?? []).filter(r => !r.isError).map(r => r.tool_use_id))
+  return head.flatMap(m => m.toolUses).flatMap(u => {
+    const input: unknown = u.input
+    const path = u.tool === 'Read' && done.has(u.tool_use_id) && typeof input === 'object' && input !== null ? (input as Record<string, unknown>).file_path : undefined
+    return typeof path === 'string' && path ? [path] : []
+  })
+}
+
+/**
+ * I file di regole di cui torna il testo: letti adesso dal disco, i primi che stanno nei due tetti. Uno che
+ * non si legge o che non ci sta resta nell'elenco col solo percorso, e la sua riga dice di rileggerlo.
+ */
+async function attach(deps: Deps, paths: readonly string[]): Promise<BoundFile[]> {
+  const files: BoundFile[] = []
+  let chars = 0
+  for (const path of paths) {
+    if (files.length === MAX_BINDING_FILES) break
+    const text = await deps.read(path).catch(err => {
+      deps.log(`file di regole non riletto (${path}): ${err}`)
+      return ''
+    })
+    if (!text.trim() || chars + text.length > MAX_BINDING_CHARS) continue
+    chars += text.length
+    files.push({ path, text })
+  }
+  return files
 }
 
 /**
@@ -88,16 +124,16 @@ function lastReply(head: readonly SessionMessage[]): SessionMessage[] {
  * Il riassunto della mod: le sezioni estratte dai messaggi della testa che escono dal contesto, fuse con
  * quelle del riassunto di prima, e il racconto. Quei messaggi finiscono nell'archivio. `kept` sono i
  * messaggi della testa che restano dopo il riassunto: saranno archiviati e trascritti dalla compattazione
- * che li toglie.
+ * che li toglie. `before` sono le sezioni del riassunto di prima, `binding` i file di regole che il
+ * passaggio di consegne nomina: coi file di regole di prima tornano nel riassunto col loro testo (`attach`).
  */
-async function summarize(deps: Deps, head: readonly SessionMessage[], kept: readonly SessionMessage[], narrative: string): Promise<SessionMessage> {
+async function summarize(deps: Deps, head: readonly SessionMessage[], kept: readonly SessionMessage[], narrative: string, before: Sections, binding: readonly string[]): Promise<SessionMessage> {
   const staying = new Set(kept.map(m => m.handle))
   const gone = head.filter(m => m.handle === undefined || !staying.has(m.handle))
-  const before = parse(head.findLast(isSummary)?.text ?? '')
   const saved = await deps.archive(gone, lastRef(before))
   // senza archivio la trascrizione non nomina i #N: non ci sarebbe dove leggerli
-  const sections = merge(before, extract(saved?.entries ?? number(gone, 1), saved !== undefined))
-  return { role: 'user', text: compose(narrative, sections, saved?.dir), toolUses: [] }
+  const sections = merge(before, { ...extract(saved?.entries ?? number(gone, 1), saved !== undefined), binding: [...binding] })
+  return { role: 'user', text: compose(narrative, sections, saved?.dir, await attach(deps, sections.binding)), toolUses: [] }
 }
 
 export async function compact(base: Deps, e: SessionCompactInput, next: (e: SessionCompactInput) => Promise<SessionCompactResult>): Promise<SessionCompactResult> {
@@ -116,7 +152,10 @@ export async function compact(base: Deps, e: SessionCompactInput, next: (e: Sess
     deps.log(`passaggio di consegne non scritto: ${err}`)
     return undefined
   })
-  let narrative = handoff?.trim() ?? ''
+  // l'elenco dei file di regole che chiude il passaggio di consegne esce dal racconto e va tra le sezioni
+  const before = parse(p.head.findLast(isSummary)?.text ?? '')
+  const bound = bindingOf(handoff ?? '', [...readPaths(p.head), ...before.binding])
+  let narrative = bound.narrative.trim()
   let kept: readonly SessionMessage[] = lastReply(p.head)
   // ciò che la risposta porta oltre ai messaggi, e il riassunto da tenere se quello della mod non si scrive
   let measured: Omit<SessionCompacted, 'messages' | 'tokensAfter'> = {}
@@ -136,7 +175,7 @@ export async function compact(base: Deps, e: SessionCompactInput, next: (e: Sess
   }
 
   const text = narrative
-  const summary = await summarize(deps, p.head, kept, text).catch((err): SessionMessage => {
+  const summary = await summarize(deps, p.head, kept, text, before, bound.paths).catch((err): SessionMessage => {
     deps.log(`sezioni del riassunto non scritte: ${err}`)
     return core ?? { role: 'user', text: compose(text, empty()), toolUses: [] }
   })
