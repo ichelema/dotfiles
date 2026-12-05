@@ -84,7 +84,7 @@ describe('vcc-compact: i commit', () => {
 })
 
 describe('vcc-compact: i messaggi della persona', () => {
-  test('tiene le sue parole su una riga: non gli involucri, i comandi, le interruzioni, le risposte di una parola', () => {
+  test('tiene le sue parole su una riga: non gli involucri, i comandi locali, le interruzioni, una parola sola che non risponde a niente', () => {
     const s = of([
       user('<system-reminder>\ncontesto di un hook\n</system-reminder>\nsistema   il bug\ndel login'),
       user('<command-name>/compact</command-name>\n<command-message>compact</command-message>\n<command-args></command-args>'),
@@ -105,11 +105,67 @@ describe('vcc-compact: i messaggi della persona', () => {
     expect(emoji).toBe(`${'x'.repeat(299)}…`)
   })
 
-  test('tetto di 15: restano gli ultimi', () => {
-    const s = capped(Array.from({ length: 20 }, (_, i) => user(`richiesta numero ${i}`)))
+  test('tetto di 25: restano gli ultimi', () => {
+    const s = capped(Array.from({ length: 30 }, (_, i) => user(`richiesta numero ${i}`)))
     expect(s.userMessages.length).toBe(MAX_USER_MESSAGES)
     expect(s.userMessages[0]).toBe('richiesta numero 5')
-    expect(s.userMessages.at(-1)).toBe('richiesta numero 19')
+    expect(s.userMessages.at(-1)).toBe('richiesta numero 29')
+  })
+
+  test('un comando slash che va al modello è un messaggio della persona: com\'è scritto a mano, senza le sue istruzioni', () => {
+    const s = of([
+      user('<command-message>trinity:workflow:2_work-issue</command-message>\n<command-name>/trinity:workflow:2_work-issue</command-name>\n<command-args>ICH-227</command-args>\nISTRUZIONI DEL COMANDO: leggi la issue.'),
+      bot('fatto'),
+      user('<command-message>prova</command-message>\n<command-name>/prova</command-name>'),
+      bot('fatto'),
+    ])
+    expect(s.userMessages).toEqual(['/trinity:workflow:2_work-issue ICH-227', '/prova'])
+    expect(s.transcript.items.filter(l => l.startsWith('[user]'))).toEqual(['[user] /trinity:workflow:2_work-issue ICH-227 (#1)', '[user] /prova (#3)'])
+    expect(render(s).includes('ISTRUZIONI')).toBe(false)
+  })
+
+  test('la scelta a una domanda del modello è un messaggio della persona, con la domanda a cui risponde', () => {
+    const long = `${'Contesto della domanda. '.repeat(12)}Quale strada uso per il fix?`
+    const ask = (id: string, ...questions: string[]) => bot('', [id, 'AskUserQuestion', { questions: questions.map(question => ({ question, header: 'Scelta', options: [], multiSelect: false })) }])
+    const s = of([
+      user('riprendi il lavoro'),
+      ask('q1', long, 'Confermi il testo nuovo dei criteri?'),
+      result('q1', `Your questions have been answered: "${long}"="Controlli prima", "Confermi il testo nuovo dei criteri?"="Confermo il testo (Recommended)" selected preview: ## Criteri di accettazione. You can now continue with these answers in mind.`),
+      bot('Strada scelta: i controlli prima.'),
+      // una domanda rifiutata non ha risposta; un risultato scritto in un altro modo resta com'è
+      ask('q2', 'Procedo?'),
+      result('q2', 'The user doesn\'t want to proceed with this tool use.', true),
+      ask('q3', 'Quale ramo?'),
+      result('q3', 'User picked: master'),
+    ])
+    const [, first, ...rest] = s.userMessages
+    expect(first!.startsWith('chose «Controlli prima» when asked «…') && first!.endsWith(' Quale strada uso per il fix?»') && first!.length < 220).toBe(true)
+    expect(rest).toEqual(['chose «Confermo il testo (Recommended)» when asked «Confermi il testo nuovo dei criteri?»', 'answered: User picked: master'])
+    expect(s.transcript.items.filter(l => l.startsWith('[user]'))).toEqual([
+      '[user] riprendi il lavoro (#1)',
+      `[user] ${first} (#3)`,
+      '[user] chose «Confermo il testo (Recommended)» when asked «Confermi il testo nuovo dei criteri?» (#3)',
+      '[user] answered: User picked: master (#8)',
+    ])
+    expect(render(s).includes('AskUserQuestion')).toBe(false)
+    expect(lastRef(s)).toBe(8)
+  })
+
+  test('una risposta di una parola resta con la domanda a cui risponde, o con la fine della risposta del modello', () => {
+    const s = of([
+      bot('Causa trovata: i comandi slash non contano come turni. Non ho modificato nulla. Vuoi che corregga il conteggio dei turni?'),
+      user('si'),
+      bot('Corretto. Ora lancio i test e porto la mod in chezmoi.'),
+      user('procedi'),
+      bot(`${'parola '.repeat(60)}fine del discorso`),
+      user('ok'),
+    ])
+    const [yes, go, ok] = s.userMessages
+    expect([yes, go]).toEqual(['si (answering: «Vuoi che corregga il conteggio dei turni?»)', 'procedi (answering: «Corretto. Ora lancio i test e porto la mod in chezmoi.»)'])
+    expect(ok!.startsWith('ok (answering: «…parola ') && ok!.endsWith(' fine del discorso»)') && ok!.length < 200).toBe(true)
+    expect(s.userMessages.length).toBe(3)
+    // nella trascrizione la domanda sta già nella riga del modello che precede
+    expect(s.transcript.items.filter(l => l.startsWith('[user]'))).toEqual(['[user] si (#2)', '[user] procedi (#4)', '[user] ok (#6)'])
   })
 })
 

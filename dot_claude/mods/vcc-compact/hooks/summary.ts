@@ -1,6 +1,7 @@
 /**
  * Ciò che il riassunto porta senza chiedere a un modello: i file toccati, i commit, i messaggi della
- * persona e una trascrizione breve, una riga per evento, coi numeri `#N` dell'archivio. Si estraggono dai
+ * persona (anche i comandi slash, le scelte alle domande del modello e le risposte brevi, con ciò a cui
+ * rispondono) e una trascrizione breve, una riga per evento, coi numeri `#N` dell'archivio. Si estraggono dai
  * messaggi che escono dal contesto (`extract`), si fondono con le sezioni del riassunto di prima (`parse`,
  * `merge`) e finiscono nel testo del riassunto, prima del racconto (`compose`). Fa eccezione l'elenco dei
  * file di regole: non si estrae, lo nomina chi scrive il racconto (`bindingOf` in `handoff.ts`). Solo
@@ -15,7 +16,7 @@
  * - la trascrizione ha una riga per evento, accorciata a caratteri e non a parole.
  */
 import { RECALL_TOOL, type Entry } from './archive'
-import { SUMMARY_MARK } from './cut'
+import { SUMMARY_MARK, typedCommand } from './cut'
 
 /** Una lista col tetto: le voci tenute, dalla più vecchia, e quante ne sono uscite prima di loro. */
 export type Capped = { earlier: number; items: string[] }
@@ -31,7 +32,8 @@ export type Sections = Record<FileKind, Capped> & {
 
 export const MAX_FILES = 10
 export const MAX_COMMITS = 8
-export const MAX_USER_MESSAGES = 15
+/** Tra i messaggi della persona contano anche i comandi slash e le risposte alle domande del modello: in 25 sessioni vere erano più di metà. */
+export const MAX_USER_MESSAGES = 25
 export const MAX_TRANSCRIPT_LINES = 120
 /** La trascrizione ha anche un tetto in caratteri: 120 righe lunghe peserebbero più del riassunto. */
 export const MAX_TRANSCRIPT_CHARS = 16_000
@@ -45,6 +47,9 @@ export type BoundFile = { path: string; text: string }
 /** In coda alla riga di un file di regole il cui testo non torna: non si legge più, non sta nei tetti. */
 const NOT_ATTACHED = ' (not attached: read it again in full before you act on it)'
 const USER_MESSAGE_CHARS = 300
+/** Quanto resta della domanda a cui la persona risponde, e della scelta che fa. */
+const ASKED_CHARS = 160
+const CHOICE_CHARS = 120
 const TOOL_ARG_CHARS = 240
 
 /** Ciò che separa le sezioni dal racconto: dentro le sezioni non compare mai. */
@@ -78,26 +83,81 @@ export function clip(text: string, max: number): string {
   return `${text.slice(0, end).trimEnd()}…`
 }
 
+/** Da dove comincia la fine di `text` lunga al più `max` caratteri: all'inizio di una parola, mai dentro una coppia surrogata. */
+function tailStart(text: string, max: number): number {
+  const from = text.length - max
+  const space = text.indexOf(' ', from)
+  if (space >= 0 && space < from + max * 0.4) return space + 1
+  return isLow(text.charCodeAt(from)) ? from + 1 : from
+}
+
 /** L'inizio e la fine di `text`, quando è più lungo di `head + tail` caratteri. */
 function headTail(text: string, head: number, tail: number): string {
   if (text.length <= head + tail) return text
-  let from = text.length - tail
-  const space = text.indexOf(' ', from)
-  if (space >= 0 && space < from + tail * 0.4) from = space + 1
-  else if (isLow(text.charCodeAt(from))) from++
-  return `${clip(text, head)} ${text.slice(from)}`
+  return `${clip(text, head)} ${text.slice(tailStart(text, tail))}`
 }
+
+/** La fine di `text`, al più `max` caratteri, aperta da «…». */
+const ending = (text: string, max: number) => (text.length <= max ? text : `…${text.slice(tailStart(text, max))}`)
 
 const WRAPPERS = /<(system-reminder|ide_opened_file|ide_selection|command-message|context-window-usage)[^>]*>[\s\S]*?<\/\1>/g
 
 /**
  * Le parole della persona in un messaggio user, senza gli involucri che il motore ci aggiunge; '' quando
- * non ce ne sono: le righe di un comando (`<command-name>…`), un'uscita, un'interruzione.
+ * non ce ne sono: le righe di un comando locale (`<command-name>…`), un'uscita, un'interruzione. Un comando
+ * slash che va al modello è un suo messaggio: resta com'è scritto a mano (`/nome argomenti`), senza le
+ * istruzioni che porta.
  */
 function ownWords(e: Entry): string {
   if (e.role !== 'user') return ''
+  const command = typedCommand(e.text)
+  if (command !== undefined) return command
   const t = e.text.replace(WRAPPERS, '').trim()
   return t.startsWith('<') || t.startsWith('[Request interrupted') ? '' : t
+}
+
+// ── risposte ──
+
+/** Il tool con cui il modello fa alla persona una domanda a scelta: la risposta è nel suo risultato. */
+const ASK_TOOL = 'AskUserQuestion'
+
+/** Le domande a scelta di `entries`, per id della chiamata. */
+function questionsOf(entries: readonly Entry[]): Map<string, unknown> {
+  const asked = new Map<string, unknown>()
+  for (const e of entries) for (const u of e.toolUses ?? []) if (u.tool === ASK_TOOL) asked.set(u.tool_use_id, u.input)
+  return asked
+}
+
+/**
+ * Le scelte con cui un risultato risponde alle domande di una chiamata, una riga per domanda. Il motore
+ * scrive `"domanda"="risposta"` per ognuna (visto su Claude Code 2.1.337); un risultato scritto in un altro
+ * modo resta com'è, accorciato.
+ */
+function choices(input: unknown, result: string): string[] {
+  const questions = record(input).questions
+  const lines = (Array.isArray(questions) ? questions : []).flatMap(q => {
+    const question: unknown = record(q).question
+    if (typeof question !== 'string') return []
+    const at = result.indexOf(`"${question}"="`)
+    const from = at + question.length + 4
+    const to = at < 0 ? -1 : result.indexOf('"', from)
+    return to < 0 ? [] : [`chose «${clip(oneLine(result.slice(from, to)), CHOICE_CHARS)}» when asked «${ending(oneLine(question), ASKED_CHARS)}»`]
+  })
+  return lines.length ? lines : [`answered: ${clip(oneLine(result), USER_MESSAGE_CHARS)}`]
+}
+
+/** Le scelte con cui un messaggio user risponde alle domande `asked` del modello; una domanda rifiutata non ne ha. */
+function chosen(e: Entry, asked: ReadonlyMap<string, unknown>): string[] {
+  return (e.toolResults ?? []).flatMap(r => (asked.has(r.tool_use_id) && !r.isError ? choices(asked.get(r.tool_use_id), r.text) : []))
+}
+
+/** Ciò a cui risponde una risposta breve («si», «procedi»): l'ultima domanda della risposta del modello che la precede, o la sua fine. */
+function askedBy(reply: string): string {
+  const t = oneLine(reply)
+  const end = t.lastIndexOf('?')
+  if (end < 0) return ending(t, ASKED_CHARS)
+  const start = Math.max(t.lastIndexOf('. ', end), t.lastIndexOf('? ', end - 1), t.lastIndexOf('! ', end))
+  return ending(t.slice(start < 0 ? 0 : start + 2, end + 1), ASKED_CHARS)
 }
 
 // ── file ──
@@ -214,8 +274,8 @@ function dedupCommits(lines: readonly string[]): string[] {
 
 // ── trascrizione ──
 
-/** I tool che nella trascrizione non dicono niente: liste di cose da fare, ricerca di tool. */
-const NOISE_TOOLS = new Set(['TodoWrite', 'TodoRead', 'ToolSearch', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet'])
+/** I tool che nella trascrizione non dicono niente: liste di cose da fare, ricerca di tool; e la domanda a scelta, che sta nella riga della sua risposta. */
+const NOISE_TOOLS = new Set(['TodoWrite', 'TodoRead', 'ToolSearch', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', ASK_TOOL])
 /** L'argomento che racconta una chiamata tool: il primo di questi che c'è. */
 const ARG_KEYS = ['file_path', 'notebook_path', 'pattern', 'query', 'url', 'skill', 'description', 'subject', 'path', 'prompt']
 const HEREDOC_OPEN = /(?<![\w)])<<-?\s*["']?([A-Za-z_]\w*)["']?/
@@ -256,14 +316,15 @@ type Line = { kind: 'user' | 'assistant' | 'tool'; text: string; refs: number[] 
 
 /**
  * Una riga per evento: `[user] …`, `[assistant] …`, `* Tool "argomento"`, ognuna col `(#N)` del messaggio
- * da cui viene. I risultati dei tool non compaiono: stanno nell'archivio.
+ * da cui viene. I risultati dei tool non compaiono: stanno nell'archivio. Fa eccezione la risposta a una
+ * domanda a scelta (`asked`): è una decisione della persona, e ha la sua riga `[user]`.
  */
-function transcript(entries: readonly Entry[], refs: boolean): string[] {
+function transcript(entries: readonly Entry[], refs: boolean, asked: ReadonlyMap<string, unknown>): string[] {
   const lines: Line[] = []
   entries.forEach((e, i) => {
     if (e.role === 'user') {
       const t = oneLine(ownWords(e))
-      if (t) lines.push({ kind: 'user', text: `[user] ${clip(t, USER_MESSAGE_CHARS)}`, refs: [e.n] })
+      for (const said of [...(t ? [clip(t, USER_MESSAGE_CHARS)] : []), ...chosen(e, asked)]) lines.push({ kind: 'user', text: `[user] ${said}`, refs: [e.n] })
       return
     }
     const t = oneLine(e.text)
@@ -332,11 +393,17 @@ export function extract(entries: readonly Entry[], refs = true): Sections {
   for (const e of entries) for (const r of e.toolResults ?? []) results.set(r.tool_use_id, r)
   const where = new Map<string, FileKind>()
   const commits: Commit[] = []
+  const asked = questionsOf(entries)
   const s = empty()
+  // l'ultima risposta del modello: ciò a cui risponde una risposta breve della persona
+  let reply = ''
   for (const e of entries) {
+    if (e.role === 'assistant' && e.text.trim()) reply = e.text
     const words = oneLine(ownWords(e))
-    // una parola sola («ok», «procedi») dice poco
-    if (words.includes(' ') || words.length >= 20) s.userMessages.push(clip(words, USER_MESSAGE_CHARS))
+    if (words.includes(' ') || words.length >= 20 || (words && typedCommand(e.text) !== undefined)) s.userMessages.push(clip(words, USER_MESSAGE_CHARS))
+    // una parola sola («si», «procedi») dice qualcosa solo con ciò a cui risponde
+    else if (words && reply) s.userMessages.push(`${words} (answering: «${askedBy(reply)}»)`)
+    s.userMessages.push(...chosen(e, asked))
     for (const u of e.toolUses ?? []) {
       const r = results.get(u.tool_use_id)
       if (r?.isError) continue
@@ -349,7 +416,7 @@ export function extract(entries: readonly Entry[], refs = true): Sections {
   }
   for (const [path, kind] of where) s[kind].items.push(path)
   s.commits = commits.map(c => (c.hash ? `${c.hash}: ${c.subject}` : c.subject))
-  s.transcript.items = transcript(entries, refs)
+  s.transcript.items = transcript(entries, refs, asked)
   return s
 }
 
