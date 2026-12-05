@@ -1,0 +1,8 @@
+{
+  "name": "vcc-compact",
+  "version": "0.1.0",
+  "description": "Compattazione che tiene intatti gli ultimi turni: /vcc-compact [keep:N] la lancia a mano, /compact e le compattazioni automatiche passano di qui; il tool vcc_recall rilegge ciò che è uscito dal contesto",
+  "author": { "name": "ichelema" },
+  "license": "MIT",
+  "keywords": ["mod", "function-hooks", "context", "compaction"]
+}

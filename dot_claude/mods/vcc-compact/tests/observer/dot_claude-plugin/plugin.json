@@ -1,0 +1,5 @@
+{
+  "name": "vcc-observer",
+  "version": "0.0.1",
+  "description": "Mod di sola prova per tests/e2e.mjs di vcc-compact: registra le compattazioni e, con /vcc-dump, la conversazione"
+}

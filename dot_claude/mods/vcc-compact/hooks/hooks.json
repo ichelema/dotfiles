@@ -1,0 +1,6 @@
+{
+  "description": "vcc-compact: l'hook session.compact divide la conversazione in testa (riassunta) e coda (gli ultimi turni, tenuti); /vcc-compact [keep:N] [cosa evidenziare] lancia la compattazione; il tool vcc_recall rilegge dall'archivio i messaggi usciti dal contesto",
+  "modules": [
+    "./register.ts"
+  ]
+}

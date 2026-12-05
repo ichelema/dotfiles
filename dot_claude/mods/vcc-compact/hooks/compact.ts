@@ -1,0 +1,130 @@
+/**
+ * Una compattazione, dall'evento alla risposta: il taglio (`cut.ts`), chi scrive il racconto, l'archivio
+ * (`archive.ts`) e le sezioni (`summary.ts`). Ciò che serve dal motore arriva da fuori (`Deps`):
+ * `register.ts` lo lega a `$`, `tests/compact.test.ts` a dei finti.
+ *
+ * Il racconto lo scrive una copia della sessione, lungo la scaletta di `handoff.ts`: legge la
+ * conversazione dalla cache e sa cosa era in corso. Quando non risponde (una sessione appena ripresa non
+ * ha ancora niente da copiare, la cache è scaduta, l'API sbaglia) il racconto è il riassunto del motore, a
+ * cui passa la sola testa: la compattazione di sempre, con la coda tenuta.
+ *
+ * Prima di chiedere al motore (`next`) un errore fa saltare l'hook, e il motore compatta da solo. Dopo,
+ * niente lancia: ripetere `next` ridarebbe il riassunto della sola testa, senza la coda.
+ */
+import type { SessionCompacted, SessionCompactInput, SessionCompactResult, SessionMessage } from 'claude-code'
+import { number, type Entry } from './archive'
+import { isCommand, isSummary, plan, rebuild, withInstructions, type ApiRow } from './cut'
+import { handoffPrompt } from './handoff'
+import { compose, empty, extract, lastRef, merge, parse } from './summary'
+
+export type Deps = {
+  /** Il passaggio di consegne che una copia della sessione scrive rispondendo a `prompt`; undefined quando non risponde. */
+  handoff: (prompt: string) => Promise<string | undefined>
+  /**
+   * Archivia i messaggi che escono dal contesto, numerati da dopo `after` e da dopo quelli già archiviati:
+   * la cartella e le voci scritte, o undefined quando l'archivio non si scrive.
+   */
+  archive: (gone: readonly SessionMessage[], after: number) => Promise<{ dir: string; entries: Entry[] } | undefined>
+  /** Lascia al modello una nota che legge alla prossima richiesta e che a schermo non compare. */
+  note: (text: string) => Promise<unknown>
+  /** La conversazione nella forma che va al modello: porta anche ciò che `e.messages` non ha, come le istruzioni di un comando slash. */
+  api: () => Promise<readonly ApiRow[]>
+  log: (text: string) => void
+}
+
+/**
+ * La coda coi comandi slash che riportano le loro istruzioni (`withInstructions`). La forma API si legge solo
+ * quando la coda ha un comando; se non si legge la coda resta com'è, e nel log resta una riga.
+ */
+async function instructed(deps: Deps, tail: SessionMessage[]): Promise<SessionMessage[]> {
+  if (!tail.some(isCommand)) return tail
+  try {
+    return withInstructions(tail, await deps.api())
+  } catch (err) {
+    deps.log(`istruzioni dei comandi slash non rilette: ${err}`)
+    return tail
+  }
+}
+
+/**
+ * Ciò che il modello legge alla ripresa di un turno compattato a metà. Lì prosegue dal risultato di un
+ * tool, senza un prompt nuovo, e il riassunto sta in cima alla conversazione, lontano dall'ultima cosa letta:
+ * senza la nota, nel caso «auto» di tests/e2e.mjs haiku chiudeva il turno guardando solo l'ultimo risultato
+ * in 4 corse su 16; con la nota in 0 su 16 (e 0 su 8 quando compatta il motore, che non tiene una coda).
+ *
+ * Non dice che il riassunto può sbagliare: detto così, il modello andava a verificarlo nell'archivio prima
+ * di proseguire.
+ */
+export const RESUME_NOTE = 'The earlier part of this conversation was compacted while this task was in progress. The summary at the start of the conversation holds the request, what is already done and what is still pending; the messages kept after it are more recent, so where they go further than the summary they are the current state. Take the request and the pending work from that summary and continue the task from where it stopped. Do not mention this note.'
+
+/**
+ * L'ultima risposta della testa, quando la testa finisce con quella. Resta dopo il riassunto, come fa il
+ * motore col suo: il prompt che apre la coda le risponde («sì, procedi»), e senza di lei non si sa a cosa.
+ */
+function lastReply(head: readonly SessionMessage[]): SessionMessage[] {
+  const last = head.at(-1)
+  return last?.role === 'assistant' && last.text.trim() && !last.toolUses.length ? [last] : []
+}
+
+/**
+ * Il riassunto della mod: le sezioni estratte dai messaggi della testa che escono dal contesto, fuse con
+ * quelle del riassunto di prima, e il racconto. Quei messaggi finiscono nell'archivio. `kept` sono i
+ * messaggi della testa che restano dopo il riassunto: saranno archiviati e trascritti dalla compattazione
+ * che li toglie.
+ */
+async function summarize(deps: Deps, head: readonly SessionMessage[], kept: readonly SessionMessage[], narrative: string): Promise<SessionMessage> {
+  const staying = new Set(kept.map(m => m.handle))
+  const gone = head.filter(m => m.handle === undefined || !staying.has(m.handle))
+  const before = parse(head.findLast(isSummary)?.text ?? '')
+  const saved = await deps.archive(gone, lastRef(before))
+  // senza archivio la trascrizione non nomina i #N: non ci sarebbe dove leggerli
+  const sections = merge(before, extract(saved?.entries ?? number(gone, 1), saved !== undefined))
+  return { role: 'user', text: compose(narrative, sections, saved?.dir), toolUses: [] }
+}
+
+export async function compact(deps: Deps, e: SessionCompactInput, next: (e: SessionCompactInput) => Promise<SessionCompactResult>): Promise<SessionCompactResult> {
+  const p = plan(e)
+  if (p.kind === 'pass') return next(e)
+  if (p.kind === 'skip') return { skip: p.reason }
+
+  // Una compattazione del motore senza coda toglie anche l'ultimo passo, e la copia della sessione non l'ha
+  // visto: legge la conversazione com'era all'ultima richiesta. Lì racconta il motore, che riassume ciò che riceve.
+  const tail = await instructed(deps, p.tail)
+  const blind = e.trigger !== 'manual' && !tail.length
+  const handoff = blind ? undefined : await deps.handoff(handoffPrompt(tail, p.stress)).catch(err => {
+    deps.log(`passaggio di consegne non scritto: ${err}`)
+    return undefined
+  })
+  let narrative = handoff?.trim() ?? ''
+  let kept: readonly SessionMessage[] = lastReply(p.head)
+  // ciò che la risposta porta oltre ai messaggi, e il riassunto da tenere se quello della mod non si scrive
+  let measured: Omit<SessionCompacted, 'messages' | 'tokensAfter'> = {}
+  let core: SessionMessage | undefined
+  if (!narrative) {
+    const { instructions: _, ...rest } = e
+    const r = await next(p.stress === undefined ? { ...rest, messages: p.head } : { ...rest, messages: p.head, instructions: p.stress })
+    if (r.skip !== undefined) return r
+    // Il motore risponde col suo riassunto e con l'ultima risposta della testa, tenuta col suo handle. Seguita
+    // da altri messaggi quella risposta diventa una copia nel transcript, doppia dopo un --resume: torna
+    // ricostruita come la coda (`rebuild`).
+    const [first, ...others] = r.messages
+    if (!first) return r
+    // la misura che il motore ha preso dopo il suo riassunto non conta la coda né le sezioni della mod
+    const { tokensAfter: __, messages: ___, ...counts } = r
+    ;[narrative, kept, core, measured] = [first.text, others, first, counts]
+  }
+
+  const text = narrative
+  const summary = await summarize(deps, p.head, kept, text).catch((err): SessionMessage => {
+    deps.log(`sezioni del riassunto non scritte: ${err}`)
+    return core ?? { role: 'user', text: compose(text, empty()), toolUses: [] }
+  })
+  const after = [...rebuild(kept), ...tail]
+  // Una compattazione del motore dopo cui la conversazione finisce in un risultato tool cade a metà turno: il
+  // modello riprende da lì (anche senza coda: il motore tiene da sé l'ultimo passo). La nota aspetta la
+  // prossima richiesta e ci arriva subito dopo quel risultato.
+  if (e.trigger === 'auto' && after.at(-1)?.toolResults?.length) {
+    await deps.note(RESUME_NOTE).catch(err => deps.log(`nota di ripresa non lasciata: ${err}`))
+  }
+  return { ...measured, messages: [summary, ...after] }
+}
