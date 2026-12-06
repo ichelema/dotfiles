@@ -33,6 +33,8 @@ exec wl-paste --watch sh -c 'WAYLAND_DISPLAY=$TW_PARENT_DISPLAY wl-copy'
 bindsym $mod+Return exec $term
 bindsym $mod+d exec $menu
 bindsym $mod+Shift+q kill
+# Super arriva solo se Hyprland sul PC non usa già la combinazione
+bindsym Mod4+Control+q kill
 # Accetta un solo modificatore: alt + trascinamento sposta le finestre flottanti
 floating_modifier Mod1 normal
 bindsym $mod+Shift+c reload
