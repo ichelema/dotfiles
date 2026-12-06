@@ -51,7 +51,8 @@ bindsym $mod+q kill
 # Screenshot di un'area: selezioni col mouse, si apre satty per annotare e salvare
 # (ctrl+s salva in ~/Immagini). La clipboard del PC non riceve immagini: termway passa solo testo.
 # Unica eccezione a ctrl+alt: ctrl+shift+p, scelto dall'utente (lo toglie alle app dentro sway).
-bindsym Control+Shift+p exec grim -g "$(slurp)" - | satty --filename - --output-filename ~/Immagini/screenshot-%Y%m%d-%H%M%S.png
+# ADW_DEBUG_COLOR_SCHEME anche qui: satty è libadwaita e senza la variabile si apre chiaro
+bindsym Control+Shift+p exec grim -g "$(slurp)" - | ADW_DEBUG_COLOR_SCHEME=prefer-dark satty --filename - --output-filename ~/Immagini/screenshot-%Y%m%d-%H%M%S.png
 # Alt + trascinamento sposta le finestre flottanti (accetta un solo modificatore)
 floating_modifier Mod1 normal
 
