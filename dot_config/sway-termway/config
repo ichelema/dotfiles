@@ -80,6 +80,7 @@ bindsym Mod4+Control+t layout tabbed
 bindsym $mod+e layout toggle split
 bindsym Mod4+Control+g layout toggle split
 bindsym $mod+f fullscreen
+bindsym Mod4+Control+F11 fullscreen toggle
 bindsym $mod+Shift+space floating toggle
 bindsym Mod4+Control+f floating toggle
 bindsym $mod+space focus mode_toggle
