@@ -38,13 +38,13 @@ bindsym $mod+Return exec $term
 bindsym $mod+d exec $menu
 bindsym $mod+Shift+q kill
 # Super arriva solo se Hyprland sul PC non usa già la combinazione
-bindsym Mod4+Control+q kill
+bindsym Mod4+Shift+q kill
 # Accetta un solo modificatore: alt + trascinamento sposta le finestre flottanti
 floating_modifier Mod1 normal
 bindsym $mod+Shift+c reload
-bindsym Mod4+Control+BackSpace reload
+bindsym Mod4+Shift+BackSpace reload
 # Chiude sway senza conferma (e con lui termway)
-bindsym Mod4+Control+Delete exit
+bindsym Mod4+Shift+Delete exit
 bindsym $mod+Shift+e exec swaynag -t warning -m 'Uscire da sway?' -B 'Esci' 'swaymsg exit'
 
 # Focus e spostamento
@@ -56,10 +56,10 @@ bindsym $mod+Left focus left
 bindsym $mod+Down focus down
 bindsym $mod+Up focus up
 bindsym $mod+Right focus right
-bindsym Mod4+Control+Left focus left
-bindsym Mod4+Control+Down focus down
-bindsym Mod4+Control+Up focus up
-bindsym Mod4+Control+Right focus right
+bindsym Mod4+Shift+Left focus left
+bindsym Mod4+Shift+Down focus down
+bindsym Mod4+Shift+Up focus up
+bindsym Mod4+Shift+Right focus right
 bindsym $mod+Shift+h move left
 bindsym $mod+Shift+j move down
 bindsym $mod+Shift+k move up
@@ -80,30 +80,30 @@ bindsym $mod+Shift+2 move container to workspace number 2
 bindsym $mod+Shift+3 move container to workspace number 3
 bindsym $mod+Shift+4 move container to workspace number 4
 bindsym $mod+Shift+5 move container to workspace number 5
-bindsym Mod4+Control+1 workspace number 1
-bindsym Mod4+Control+2 workspace number 2
-bindsym Mod4+Control+3 workspace number 3
-bindsym Mod4+Control+4 workspace number 4
-bindsym Mod4+Control+5 workspace number 5
-bindsym Mod4+Control+Shift+1 move container to workspace number 1
-bindsym Mod4+Control+Shift+2 move container to workspace number 2
-bindsym Mod4+Control+Shift+3 move container to workspace number 3
-bindsym Mod4+Control+Shift+4 move container to workspace number 4
-bindsym Mod4+Control+Shift+5 move container to workspace number 5
+bindsym Mod4+Shift+1 workspace number 1
+bindsym Mod4+Shift+2 workspace number 2
+bindsym Mod4+Shift+3 workspace number 3
+bindsym Mod4+Shift+4 workspace number 4
+bindsym Mod4+Shift+5 workspace number 5
+bindsym Mod4+Mod1+1 move container to workspace number 1
+bindsym Mod4+Mod1+2 move container to workspace number 2
+bindsym Mod4+Mod1+3 move container to workspace number 3
+bindsym Mod4+Mod1+4 move container to workspace number 4
+bindsym Mod4+Mod1+5 move container to workspace number 5
 
 # Layout
 bindsym $mod+b splith
 bindsym $mod+v splitv
 bindsym $mod+s layout stacking
-bindsym Mod4+Control+s layout stacking
+bindsym Mod4+Shift+s layout stacking
 bindsym $mod+w layout tabbed
-bindsym Mod4+Control+t layout tabbed
+bindsym Mod4+Shift+t layout tabbed
 bindsym $mod+e layout toggle split
-bindsym Mod4+Control+g layout toggle split
+bindsym Mod4+Shift+g layout toggle split
 bindsym $mod+f fullscreen
-bindsym Mod4+Control+F11 fullscreen toggle
+bindsym Mod4+Shift+F11 fullscreen toggle
 bindsym $mod+Shift+space floating toggle
-bindsym Mod4+Control+f floating toggle
+bindsym Mod4+Shift+f floating toggle
 bindsym $mod+space focus mode_toggle
 
 # Ridimensionamento: ctrl+alt+r, poi frecce o hjkl, esc per uscire
