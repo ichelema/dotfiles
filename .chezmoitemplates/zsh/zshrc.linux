@@ -260,6 +260,9 @@ alias kitty="kitty --single-instance "
 # GTK_THEME: dentro termway manca il servizio XFCE che comunica il tema scuro;
 # Nordic-termway è Nordic senza l'ombra GTK, che in termway appare come un alone
 alias tw='GTK_THEME=Nordic-termway termway --kitty --no-jpeg --scale 1.25 --no-splash --'
+# Desktop sway dentro termway: pixman perché termway accetta solo buffer wl_shm;
+# TW_PARENT_DISPLAY serve al ponte della clipboard in ~/.config/sway-termway/config
+alias twd='GTK_THEME=Nordic-termway WLR_RENDERER=pixman termway --kitty --no-jpeg --scale 1.25 --no-splash -- sh -c "TW_PARENT_DISPLAY=\$WAYLAND_DISPLAY exec sway -c ~/.config/sway-termway/config"'
 # Launcher XFCE staccato dalla shell (dentro termway le app si aprono lì)
 alias tw_launcher='xfce4-appfinder &>/dev/null &!'
 {{- end }}
