@@ -17,6 +17,9 @@ adjust_line_height 110%
 # Themes can override any settings in this file
 # Tema di Hyprland: esiste solo sul Linux principale, non sulla VPS
 include ~/.config/hypr/themes/current/theme/Applications/kitty.conf
+{{ else -}}
+# Solo VPS: tema Nord (prima lo passava solo il lanciatore XFCE con --config)
+include nord.conf
 {{ end -}}
 #background_opacity 0.60
 #hide_window_decorations yes
