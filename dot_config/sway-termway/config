@@ -78,7 +78,6 @@ bindsym $mod+1 workspace number 1
 bindsym $mod+2 workspace number 2
 bindsym $mod+3 workspace number 3
 bindsym $mod+4 workspace number 4
-bindsym $mod+5 workspace number 5
 
 # Modalità sposta: ctrl+alt+m, poi frecce (o hjkl) per spostare la finestra nella griglia,
 # oppure un numero per mandarla in quel workspace. Esc o Invio per uscire.
@@ -95,7 +94,6 @@ mode "sposta" {
     bindsym 2 move container to workspace number 2, mode "default"
     bindsym 3 move container to workspace number 3, mode "default"
     bindsym 4 move container to workspace number 4, mode "default"
-    bindsym 5 move container to workspace number 5, mode "default"
     bindsym Escape mode "default"
     bindsym Return mode "default"
 }

@@ -32,9 +32,9 @@
     "sway/workspaces": {
         "disable-scroll": true,
         "all-outputs": true,
-        // Workspace 1-5 sempre visibili, anche vuoti (swaybar mostra solo quelli esistenti)
+        // Workspace 1-4 sempre visibili, anche vuoti (swaybar mostra solo quelli esistenti)
         "persistent-workspaces": {
-            "1": [], "2": [], "3": [], "4": [], "5": []
+            "1": [], "2": [], "3": [], "4": []
         }
     },
 
