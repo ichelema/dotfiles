@@ -259,6 +259,8 @@ alias kitty="kitty --single-instance "
 # App grafica dentro il terminale con termway: tw <applicazione>
 # GTK_THEME: dentro termway manca il servizio XFCE che comunica il tema scuro
 alias tw='GTK_THEME=Nordic termway --kitty --no-jpeg --scale 1.25 --no-splash --'
+# Launcher XFCE staccato dalla shell (dentro termway le app si aprono lì)
+alias tw_launcher='xfce4-appfinder &>/dev/null &!'
 {{- end }}
 
 alias ..='cd ..'
