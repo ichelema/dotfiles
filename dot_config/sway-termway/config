@@ -40,6 +40,7 @@ exec wl-paste --watch sh -c 'WAYLAND_DISPLAY=$TW_PARENT_DISPLAY wl-copy'
 
 # App
 bindsym $mod+Return exec $term
+bindsym $mod+space exec $menu
 bindsym $mod+d exec $menu
 bindsym $mod+q kill
 # Alt + trascinamento sposta le finestre flottanti (accetta un solo modificatore)
@@ -86,7 +87,8 @@ bindsym $mod+b splith
 bindsym $mod+v splitv
 bindsym $mod+f floating toggle
 bindsym $mod+z fullscreen toggle
-bindsym $mod+space focus mode_toggle
+# Alterna il focus tra finestre flottanti e in griglia
+bindsym $mod+a focus mode_toggle
 
 # Ridimensionamento: ctrl+alt+r, poi frecce o hjkl, esc per uscire
 mode "resize" {
