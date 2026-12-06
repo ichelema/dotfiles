@@ -13,7 +13,8 @@ set $accent #88c0d0
 set $urgent #bf616a
 
 font pango:FiraCode Nerd Font Propo 10
-output * bg $bg solid_color
+# Stesso sfondo di XFCE (xfce4-desktop last-image, stile zoom = fill)
+output * bg ~/Immagini/wall-06.webp fill $bg
 default_border pixel 2
 default_floating_border normal 2
 gaps inner 4
