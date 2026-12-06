@@ -25,6 +25,10 @@ client.focused_inactive $bg1     $bg1     $fg    $bg1       $bg1
 client.unfocused        $bg1     $bg      $fg    $bg1       $bg1
 client.urgent           $urgent  $urgent  $bg    $urgent    $urgent
 
+# Trasparenza fissa di tutte le finestre (rendering software: un po' più di CPU)
+for_window [app_id=".*"] opacity 0.9
+for_window [class=".*"] opacity 0.9
+
 # Clipboard: ogni copia fatta dentro sway passa a termway, che la manda al PC via OSC 52.
 # TW_PARENT_DISPLAY è il display Wayland di termway, salvato dall'alias twd prima di avviare sway.
 exec wl-paste --watch sh -c 'WAYLAND_DISPLAY=$TW_PARENT_DISPLAY wl-copy'
