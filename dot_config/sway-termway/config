@@ -3,7 +3,7 @@
 # ctrl+alt+p resta libero: sul PC è la modalità passthrough di kitty.
 set $mod Mod1+Control
 set $term kitty
-set $menu xfce4-appfinder
+set $menu rofi -show drun -theme ~/.config/sway-termway/rofi-nord.rasi
 
 # Nord
 set $bg     #2e3440
