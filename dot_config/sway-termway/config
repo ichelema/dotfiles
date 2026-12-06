@@ -1,6 +1,6 @@
 # sway annidato dentro termway (alias twd), solo VPS.
-# Il modificatore è ctrl+alt: termway non inoltra Super e alt da solo serve alle modalità di kitty.
-# ctrl+alt+p resta libero: sul PC è la modalità passthrough di kitty.
+# Il modificatore è ctrl+alt per tutti i comandi: Super lo usa Hyprland sul PC
+# e alt da solo serve alle modalità di kitty. ctrl+alt+p resta libero (passthrough di kitty).
 set $mod Mod1+Control
 set $term kitty
 set $menu rofi -show drun -theme ~/.config/sway-termway/rofi-nord.rasi
@@ -33,77 +33,59 @@ for_window [class=".*"] opacity 0.9
 # TW_PARENT_DISPLAY è il display Wayland di termway, salvato dall'alias twd prima di avviare sway.
 exec wl-paste --watch sh -c 'WAYLAND_DISPLAY=$TW_PARENT_DISPLAY wl-copy'
 
-# Avvio
+# Scorciatoie: tutte e solo ctrl+alt ($mod), una sola combinazione da ricordare.
+# Verificate contro ~/.config/hyprland.lua del PC: Hyprland usa solo ctrl+alt+Canc,
+# il kitty del PC usa ctrl+alt+p (passthrough). Niente ctrl+alt+F1…F12: su Linux
+# cambiano console (TTY) e non arriverebbero a sway.
+
+# App
 bindsym $mod+Return exec $term
 bindsym $mod+d exec $menu
-bindsym $mod+Shift+q kill
-# Super arriva solo se Hyprland sul PC non usa già la combinazione
-bindsym Mod4+Shift+q kill
-# Accetta un solo modificatore: alt + trascinamento sposta le finestre flottanti
+bindsym $mod+q kill
+# Alt + trascinamento sposta le finestre flottanti (accetta un solo modificatore)
 floating_modifier Mod1 normal
-bindsym $mod+Shift+c reload
-bindsym Mod4+Shift+BackSpace reload
-# Chiude sway senza conferma (e con lui termway)
-bindsym Mod4+Shift+Delete exit
-bindsym $mod+Shift+e exec swaynag -t warning -m 'Uscire da sway?' -B 'Esci' 'swaymsg exit'
 
-# Focus e spostamento
-bindsym $mod+h focus left
-bindsym $mod+j focus down
-bindsym $mod+k focus up
-bindsym $mod+l focus right
+# Sway: ricarica configurazione, esci (senza conferma, chiude anche termway)
+bindsym $mod+BackSpace reload
+bindsym $mod+End exit
+
+# Focus con le frecce, spostamento nella griglia con h/j/k/l
 bindsym $mod+Left focus left
 bindsym $mod+Down focus down
 bindsym $mod+Up focus up
 bindsym $mod+Right focus right
-bindsym Mod4+Shift+Left focus left
-bindsym Mod4+Shift+Down focus down
-bindsym Mod4+Shift+Up focus up
-bindsym Mod4+Shift+Right focus right
-bindsym $mod+Shift+h move left
-bindsym $mod+Shift+j move down
-bindsym $mod+Shift+k move up
-bindsym $mod+Shift+l move right
-bindsym $mod+Shift+Left move left
-bindsym $mod+Shift+Down move down
-bindsym $mod+Shift+Up move up
-bindsym $mod+Shift+Right move right
+bindsym $mod+h move left
+bindsym $mod+j move down
+bindsym $mod+k move up
+bindsym $mod+l move right
 
-# Workspace
+# Workspace: ctrl+alt+numero ci va
 bindsym $mod+1 workspace number 1
 bindsym $mod+2 workspace number 2
 bindsym $mod+3 workspace number 3
 bindsym $mod+4 workspace number 4
 bindsym $mod+5 workspace number 5
-bindsym $mod+Shift+1 move container to workspace number 1
-bindsym $mod+Shift+2 move container to workspace number 2
-bindsym $mod+Shift+3 move container to workspace number 3
-bindsym $mod+Shift+4 move container to workspace number 4
-bindsym $mod+Shift+5 move container to workspace number 5
-bindsym Mod4+Shift+1 workspace number 1
-bindsym Mod4+Shift+2 workspace number 2
-bindsym Mod4+Shift+3 workspace number 3
-bindsym Mod4+Shift+4 workspace number 4
-bindsym Mod4+Shift+5 workspace number 5
-bindsym Mod4+Mod1+1 move container to workspace number 1
-bindsym Mod4+Mod1+2 move container to workspace number 2
-bindsym Mod4+Mod1+3 move container to workspace number 3
-bindsym Mod4+Mod1+4 move container to workspace number 4
-bindsym Mod4+Mod1+5 move container to workspace number 5
+
+# Sposta la finestra in un workspace: ctrl+alt+m, poi il numero (esc annulla)
+mode "sposta" {
+    bindsym 1 move container to workspace number 1, mode "default"
+    bindsym 2 move container to workspace number 2, mode "default"
+    bindsym 3 move container to workspace number 3, mode "default"
+    bindsym 4 move container to workspace number 4, mode "default"
+    bindsym 5 move container to workspace number 5, mode "default"
+    bindsym Escape mode "default"
+    bindsym Return mode "default"
+}
+bindsym $mod+m mode "sposta"
 
 # Layout
+bindsym $mod+s layout stacking
+bindsym $mod+t layout tabbed
+bindsym $mod+g layout toggle split
 bindsym $mod+b splith
 bindsym $mod+v splitv
-bindsym $mod+s layout stacking
-bindsym Mod4+Shift+s layout stacking
-bindsym $mod+w layout tabbed
-bindsym Mod4+Shift+t layout tabbed
-bindsym $mod+e layout toggle split
-bindsym Mod4+Shift+g layout toggle split
-bindsym $mod+f fullscreen
-bindsym Mod4+Shift+F11 fullscreen toggle
-bindsym $mod+Shift+space floating toggle
-bindsym Mod4+Shift+f floating toggle
+bindsym $mod+f floating toggle
+bindsym $mod+z fullscreen toggle
 bindsym $mod+space focus mode_toggle
 
 # Ridimensionamento: ctrl+alt+r, poi frecce o hjkl, esc per uscire
