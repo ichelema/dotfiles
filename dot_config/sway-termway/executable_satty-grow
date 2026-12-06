@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Ingrandisce del 20% la finestra di satty appena aperta e la centra.
+# Una regola "resize grow ... ppt" non basta: satty fissa la sua dimensione dopo la regola.
+sleep 0.4
+read -r w h < <(swaymsg -t get_tree | jq -r '
+    [recurse(.nodes[]?, .floating_nodes[]?) | select(.app_id == "com.gabm.satty")]
+    | last | "\(.rect.width) \(.rect.height)"')
+[[ $w =~ ^[0-9]+$ && $h =~ ^[0-9]+$ ]] || exit 0
+swaymsg "[app_id=\"com.gabm.satty\"] resize set $((w * 12 / 10)) $((h * 12 / 10)), move position center" >/dev/null
