@@ -8,7 +8,12 @@ italic_font auto
 disable_ligatures never
 bold_italic_font auto
 enable_audio_bell no
+{{ if index . "vps" -}}
+# Solo VPS: font un po' più grande (kitty dentro sway/termway e in XFCE)
+font_size 11.0
+{{ else -}}
 font_size 10.0
+{{ end -}}
 window_padding_width 5
 cursor_trail 0
 adjust_line_height 110%
