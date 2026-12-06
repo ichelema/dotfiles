@@ -1,6 +1,6 @@
 # sway annidato dentro termway (alias twd), solo VPS.
 # Il modificatore è ctrl+alt per tutti i comandi: Super lo usa Hyprland sul PC
-# e alt da solo serve alle modalità di kitty. ctrl+alt+Esc resta libero (passthrough di kitty).
+# e alt da solo serve alle modalità di kitty. ctrl+alt+p resta libero (passthrough di kitty).
 set $mod Mod1+Control
 set $term kitty
 set $menu rofi -show drun -theme ~/.config/sway-termway/rofi-nord.rasi
@@ -35,7 +35,7 @@ exec wl-paste --watch sh -c 'WAYLAND_DISPLAY=$TW_PARENT_DISPLAY wl-copy'
 
 # Scorciatoie: tutte e solo ctrl+alt ($mod), una sola combinazione da ricordare.
 # Verificate contro ~/.config/hyprland.lua del PC: Hyprland usa solo ctrl+alt+Canc,
-# il kitty del PC usa ctrl+alt+Esc (passthrough). Niente ctrl+alt+F1…F12: su Linux
+# il kitty del PC usa ctrl+alt+p (passthrough). Niente ctrl+alt+F1…F12: su Linux
 # cambiano console (TTY) e non arriverebbero a sway.
 
 # App
@@ -45,7 +45,8 @@ bindsym $mod+d exec $menu
 bindsym $mod+q kill
 # Screenshot di un'area: selezioni col mouse, si apre satty per annotare e salvare
 # (ctrl+s salva in ~/Immagini). La clipboard del PC non riceve immagini: termway passa solo testo.
-bindsym $mod+p exec grim -g "$(slurp)" - | satty --filename - --output-filename ~/Immagini/screenshot-%Y%m%d-%H%M%S.png
+# Unica eccezione a ctrl+alt: ctrl+shift+p, scelto dall'utente (lo toglie alle app dentro sway).
+bindsym Control+Shift+p exec grim -g "$(slurp)" - | satty --filename - --output-filename ~/Immagini/screenshot-%Y%m%d-%H%M%S.png
 # Alt + trascinamento sposta le finestre flottanti (accetta un solo modificatore)
 floating_modifier Mod1 normal
 
