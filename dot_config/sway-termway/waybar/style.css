@@ -49,12 +49,6 @@ window#waybar {
     font-size: 15px;
 }
 
-#custom-layout {
-    margin: 0 8px;
-    color: #88c0d0;
-    font-style: italic;
-}
-
 #custom-separator {
     color: #4c566a;
     margin: 0 4px;

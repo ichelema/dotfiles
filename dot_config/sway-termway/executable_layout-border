@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Colora il bordo della finestra attiva secondo il layout del suo contenitore (dove si
+# apre la prossima finestra): azzurro Nord affiancate, verde Nord una sotto l'altra.
+# Schede, impilate e flottanti restano azzurre. Sway non emette eventi sul cambio di
+# layout, quindi lo script rilegge l'albero a ogni scorciatoia, finestra o workspace;
+# riapplica il colore ogni volta perché un reload di sway lo riporta a quello del config.
+
+bg='#2e3440'
+blue='#88c0d0'
+green='#a3be8c'
+
+apply_color() {
+    local layout color
+    layout=$(swaymsg -t get_tree | jq -r '
+        [recurse(.nodes[]?, .floating_nodes[]?)
+         | select((((.nodes // []) + (.floating_nodes // [])) | any(.focused))
+                  or (.type == "workspace" and .focused))]
+        | last
+        | if . == null then ""
+          elif ((.floating_nodes // []) | any(.focused)) then "floating"
+          else .layout
+          end')
+    case $layout in
+        splitv) color=$green ;;
+        *) color=$blue ;;
+    esac
+    swaymsg "client.focused $color $color $bg $color $color" >/dev/null
+}
+
+apply_color
+swaymsg -t subscribe -m '["window", "workspace", "binding"]' | while read -r _; do
+    apply_color
+done

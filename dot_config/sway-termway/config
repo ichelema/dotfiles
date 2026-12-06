@@ -25,6 +25,9 @@ client.focused_inactive $bg1     $bg1     $fg    $bg1       $bg1
 client.unfocused        $bg1     $bg      $fg    $bg1       $bg1
 client.urgent           $urgent  $urgent  $bg    $urgent    $urgent
 
+# Bordo della finestra attiva secondo lo split: azzurro affiancate, verde una sotto l'altra
+exec ~/.config/sway-termway/layout-border
+
 # Trasparenza fissa di tutte le finestre (rendering software: un po' più di CPU)
 for_window [app_id=".*"] opacity 0.9
 for_window [class=".*"] opacity 0.9
