@@ -29,8 +29,9 @@ include userprefs.conf
 # Solo VPS: incolla dal clipboard con tasto destro
 mouse_map right press ungrabbed paste_from_clipboard
 {{ else -}}
-# Passthrough: tutti i tasti vanno al programma (es. kitty in termway sulla VPS)
-map --new-mode passthrough --on-unknown passthrough ctrl+alt+p
-map --mode passthrough ctrl+alt+p pop_keyboard_mode
+# Passthrough: tutti i tasti vanno al programma (es. kitty in termway sulla VPS).
+# ctrl+alt+Esc e non ctrl+alt+p, che nel sway dentro termway fa lo screenshot.
+map --new-mode passthrough --on-unknown passthrough ctrl+alt+escape
+map --mode passthrough ctrl+alt+escape pop_keyboard_mode
 {{ end -}}
 # Add your custom configurations here
