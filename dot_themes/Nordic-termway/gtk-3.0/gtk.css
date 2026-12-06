@@ -1,0 +1,9 @@
+/* Nordic per le app GTK3 dentro termway (alias tw): su Wayland GTK disegna da sé
+   l'ombra della finestra e termway la mostra come un alone. Bordo sottile al posto dell'ombra. */
+@import url("../../Nordic/gtk-3.0/gtk.css");
+
+decoration,
+decoration:backdrop {
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4);
+    margin: 0;
+}
