@@ -264,7 +264,7 @@ alias tw='GTK_THEME=Nordic-termway ADW_DEBUG_COLOR_SCHEME=prefer-dark termway --
 # Desktop sway dentro termway: pixman perché termway accetta solo buffer wl_shm;
 # TW_PARENT_DISPLAY serve al ponte della clipboard in ~/.config/sway-termway/config;
 # --no-wm (patch locale di termway): niente barra del titolo e taskbar di termway attorno a sway
-alias twd='GTK_THEME=Nordic-termway ADW_DEBUG_COLOR_SCHEME=prefer-dark WLR_RENDERER=pixman termway --kitty --no-jpeg --scale 1.25 --no-splash --no-wm -- sh -c "TW_PARENT_DISPLAY=\$WAYLAND_DISPLAY exec sway -c ~/.config/sway-termway/config"'
+alias twd='GTK_THEME=Nordic-termway ADW_DEBUG_COLOR_SCHEME=prefer-dark WLR_RENDERER=pixman termway --kitty --no-jpeg --no-splash --no-wm -- sh -c "TW_PARENT_DISPLAY=\$WAYLAND_DISPLAY exec sway -c ~/.config/sway-termway/config"'
 # Launcher XFCE staccato dalla shell (dentro termway le app si aprono lì)
 alias tw_launcher='xfce4-appfinder &>/dev/null &!'
 {{- end }}
