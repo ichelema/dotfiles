@@ -117,15 +117,6 @@ mode "resize" {
 }
 bindsym $mod+r mode "resize"
 
-bar {
-    position top
-    status_command while date +'%a %d %b  %H:%M'; do sleep 30; done
-    colors {
-        statusline $fg
-        background $bg
-        focused_workspace  $accent $accent $bg
-        active_workspace   $bg1    $bg1    $fg
-        inactive_workspace $bg     $bg     $fg
-        urgent_workspace   $urgent $urgent $bg
-    }
-}
+# Waybar al posto di swaybar: tiene visibili anche i workspace vuoti (persistent-workspaces).
+# Avviato con exec: con "bar { swaybar_command waybar }" la barra non compariva.
+exec waybar -c ~/.config/sway-termway/waybar/config.jsonc -s ~/.config/sway-termway/waybar/style.css

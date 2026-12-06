@@ -1,0 +1,23 @@
+// Waybar del desktop sway dentro termway (alias twd), solo VPS
+{
+    "layer": "top",
+    "position": "top",
+    "height": 26,
+    "modules-left": ["sway/workspaces", "sway/mode"],
+    "modules-right": ["clock"],
+
+    "sway/workspaces": {
+        "disable-scroll": true,
+        "all-outputs": true,
+        // Workspace 1-5 sempre visibili, anche vuoti (swaybar mostra solo quelli esistenti)
+        "persistent-workspaces": {
+            "1": [], "2": [], "3": [], "4": [], "5": []
+        }
+    },
+
+    "clock": {
+        "format": "{:L%a %d %b  %H:%M}",
+        "locale": "it_IT.utf8",
+        "tooltip": false
+    }
+}

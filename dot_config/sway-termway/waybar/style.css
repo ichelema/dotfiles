@@ -1,0 +1,44 @@
+/* Nord, come swaybar prima: accento #88c0d0 sul workspace attivo */
+* {
+    font-family: "FiraCode Nerd Font Propo";
+    font-size: 13px;
+    border: none;
+    border-radius: 0;
+    min-height: 0;
+}
+
+window#waybar {
+    background: #2e3440;
+    color: #d8dee9;
+}
+
+#workspaces button {
+    padding: 0 10px;
+    color: #d8dee9;
+    background: transparent;
+}
+
+/* Workspace vuoto: visibile ma attenuato */
+#workspaces button.empty {
+    color: #4c566a;
+}
+
+#workspaces button.focused {
+    background: #88c0d0;
+    color: #2e3440;
+}
+
+#workspaces button.urgent {
+    background: #bf616a;
+    color: #2e3440;
+}
+
+#mode {
+    padding: 0 10px;
+    background: #ebcb8b;
+    color: #2e3440;
+}
+
+#clock {
+    padding: 0 12px;
+}
