@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Modulo Waybar: mostra il layout del contenitore attivo di sway (dove si apre la
+# prossima finestra). Sway non emette eventi sul cambio di layout, quindi lo script
+# rilegge l'albero a ogni scorciatoia, cambio di finestra o di workspace.
+
+print_layout() {
+    swaymsg -t get_tree | jq -r '
+        [recurse(.nodes[]?, .floating_nodes[]?)
+         | select((((.nodes // []) + (.floating_nodes // [])) | any(.focused))
+                  or (.type == "workspace" and .focused))]
+        | last
+        | if . == null then ""
+          elif ((.floating_nodes // []) | any(.focused)) then "flottante"
+          else {splith: "affiancate", splitv: "sotto", tabbed: "schede", stacked: "impilate"}[.layout] // .layout
+          end'
+}
+
+print_layout
+swaymsg -t subscribe -m '["window", "workspace", "binding"]' | while read -r _; do
+    print_layout
+done
