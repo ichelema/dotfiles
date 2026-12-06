@@ -42,3 +42,23 @@ window#waybar {
 #clock {
     padding: 0 12px;
 }
+
+/* Moduli presi dalla waybar di Hyprland: margini come lì, colori Nord */
+#custom-archlogo {
+    color: #88c0d0;
+    font-size: 15px;
+}
+
+#custom-separator {
+    color: #4c566a;
+    margin: 0 4px;
+}
+
+#cpu,
+#memory {
+    margin: 0 10px;
+}
+
+#network {
+    margin: 0 2px;
+}
