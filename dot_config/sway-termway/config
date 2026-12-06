@@ -38,6 +38,9 @@ bindsym Mod4+Control+q kill
 # Accetta un solo modificatore: alt + trascinamento sposta le finestre flottanti
 floating_modifier Mod1 normal
 bindsym $mod+Shift+c reload
+bindsym Mod4+Control+BackSpace reload
+# Chiude sway senza conferma (e con lui termway)
+bindsym Mod4+Control+Delete exit
 bindsym $mod+Shift+e exec swaynag -t warning -m 'Uscire da sway?' -B 'Esci' 'swaymsg exit'
 
 # Focus e spostamento
@@ -49,6 +52,10 @@ bindsym $mod+Left focus left
 bindsym $mod+Down focus down
 bindsym $mod+Up focus up
 bindsym $mod+Right focus right
+bindsym Mod4+Control+Left focus left
+bindsym Mod4+Control+Down focus down
+bindsym Mod4+Control+Up focus up
+bindsym Mod4+Control+Right focus right
 bindsym $mod+Shift+h move left
 bindsym $mod+Shift+j move down
 bindsym $mod+Shift+k move up
