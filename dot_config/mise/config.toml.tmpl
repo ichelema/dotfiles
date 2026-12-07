@@ -16,6 +16,8 @@ python = "3.13.15"
 {{- end }}
 ruby = "4.0.7"
 usage = "latest"
+# server MCP playwright di Trinity: scripts/bin/run-node.sh lo trova con `mise where`
+"npm:@playwright/mcp" = "latest"
 {{- if eq .chezmoi.os "darwin" }}
 # solo macOS: pi e i client npm stanno in mise (yarle e single-file-cli servono alla migrazione Evernote → Obsidian)
 "npm:@earendil-works/pi-coding-agent" = "latest"
