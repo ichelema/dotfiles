@@ -211,6 +211,12 @@ Declared in `.claude-plugin/plugin.json` (`userConfig`). Set them in `/config`, 
 
 The entry's key is the plugin's id, and the id follows how the plugin was loaded: `"jev-skill-suggestion@skills-dir"` when auto-loaded from `.claude/skills/` (the `--mod` install), `"jev-skill-suggestion"` with `--plugin-dir`. Under the wrong key every option stays at its default, and the `ready on` line reports `no key set`.
 
+**Per project.** Claude Code passes a plugin only the options from user, `--settings` and managed settings. The mod itself also reads the same `pluginConfigs` entry, under any of its ids, from the project's `.claude/settings.json` and `.claude/settings.local.json` (the session's root). It reads them once per session and takes only `alwaysListed`, `neverSuggested` and `gateExempt`. Their names are **added** to the user's, and a transcript line `project options from <file>` reports them. Every other option stays user-only, so a cloned repository cannot point a backend URL elsewhere and receive your key:
+
+```json
+{ "pluginConfigs": { "jev-skill-suggestion": { "options": { "alwaysListed": "context7-mcp,trinity:linear" } } } }
+```
+
 ## Install
 
 The full sequence is in [Quick start](#quick-start); this is the detail behind it.

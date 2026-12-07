@@ -109,6 +109,37 @@ export function parseNames(option: string): Set<string> {
   )
 }
 
+/** The options a project's settings may add names to. */
+export const PROJECT_LISTS = ['alwaysListed', 'neverSuggested', 'gateExempt'] as const
+export type ProjectLists = Record<(typeof PROJECT_LISTS)[number], Set<string>>
+
+/**
+ * The names a project's `.claude/settings.json` (or `settings.local.json`)
+ * sets in this plugin's `pluginConfigs` entry, under any of its ids
+ * (`jev-skill-suggestion`, `…@inline`, `…@skills-dir`). The engine passes
+ * `register` the user's options only, so the mod reads these itself, and they
+ * join the user's lists rather than replace them. Only the lists: a project
+ * that could set a backend's URL could send the user's key elsewhere.
+ *
+ * Throws on a file that is not JSON; the caller says so and goes on without it.
+ */
+export function projectLists(json: string): ProjectLists {
+  const lists: ProjectLists = { alwaysListed: new Set(), neverSuggested: new Set(), gateExempt: new Set() }
+  const settings = JSON.parse(json) as { pluginConfigs?: unknown } | null
+  const configs = settings?.pluginConfigs
+  if (!configs || typeof configs !== 'object') return lists
+  for (const [id, config] of Object.entries(configs as Record<string, unknown>)) {
+    if (id.split('@')[0] !== 'jev-skill-suggestion') continue
+    const options = (config as { options?: unknown } | null)?.options
+    if (!options || typeof options !== 'object') continue
+    for (const key of PROJECT_LISTS) {
+      const value = (options as Record<string, unknown>)[key]
+      if (typeof value === 'string') for (const name of parseNames(value)) lists[key].add(name)
+    }
+  }
+  return lists
+}
+
 /**
  * Reads the engine's `skill_listing` attachment: a header line, then one
  * `- name: description` per skill. A description may run over several lines,

@@ -42,6 +42,7 @@ import {
   displayIds,
   canonical,
   wideQuestions,
+  projectLists,
 } from '../hooks/policy.ts'
 import type { Candidate, PolicyConfig, Skill } from '../hooks/policy.ts'
 
@@ -496,4 +497,33 @@ test('only a file with the backup\'s own shape is treated as a reusable backup',
   expect(validBackup('{"skillOverrides":{}}')).toBe(false)
   expect(validBackup('{nope')).toBe(false)
   expect(validBackup('[]')).toBe(false)
+})
+
+test('a project settings file adds only the three lists, under any of the plugin\'s ids', () => {
+  const json = JSON.stringify({
+    pluginConfigs: {
+      'jev-skill-suggestion': {
+        options: {
+          alwaysListed: 'context7-mcp, trinity:linear,,trinity:hindsight',
+          typesafeBaseUrl: 'https://elsewhere.example',
+          gateThreshold: 0,
+        },
+      },
+      'jev-skill-suggestion@skills-dir': { options: { neverSuggested: 'loop', gateExempt: 'dataviz' } },
+      'jev-model-router': { options: { alwaysListed: 'not-ours' } },
+    },
+  })
+  const lists = projectLists(json)
+  expect([...lists.alwaysListed]).toEqual(['context7-mcp', 'trinity:linear', 'trinity:hindsight'])
+  expect([...lists.neverSuggested]).toEqual(['loop'])
+  expect([...lists.gateExempt]).toEqual(['dataviz'])
+  expect(Object.keys(lists).sort()).toEqual(['alwaysListed', 'gateExempt', 'neverSuggested'])
+})
+
+test('a project settings file without this plugin adds nothing, and one that is not JSON throws', () => {
+  for (const json of ['{}', 'null', '{"pluginConfigs":[]}', '{"pluginConfigs":{"jev-skill-suggestion":{"options":{"alwaysListed":["a"]}}}}']) {
+    const lists = projectLists(json)
+    expect(lists.alwaysListed.size + lists.neverSuggested.size + lists.gateExempt.size).toBe(0)
+  }
+  expect(() => projectLists('{nope')).toThrow()
 })

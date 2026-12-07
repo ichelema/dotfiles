@@ -70,11 +70,12 @@
  * description, and the opening of each shortlisted skill's SKILL.md are sent
  * to whichever backend the key belongs to.
  */
-import type { Register } from 'claude-code'
+import type { EngineInterface, Register } from 'claude-code'
 import {
   DEFAULT_BASE_URL,
   DEFAULT_MODEL,
   NONE,
+  PROJECT_LISTS,
   SETUP_COMMAND,
   builtinWide,
   catalog,
@@ -96,6 +97,7 @@ import {
   parseNames,
   passesGate,
   pluginFileCandidates,
+  projectLists,
   readRerank,
   readSkillSettings,
   modelInvocable,
@@ -115,7 +117,7 @@ import {
   trimListing,
   wideQuestions,
 } from './policy.ts'
-import type { Candidate, PolicyConfig, Provider, Rerank, Skill, Wide } from './policy.ts'
+import type { Candidate, PolicyConfig, ProjectLists, Provider, Rerank, Skill, Wide } from './policy.ts'
 
 /** Prompt origins that are not a task of the person's: nothing to suggest for. */
 const NOT_A_TASK = new Set([
@@ -126,6 +128,29 @@ const NOT_A_TASK = new Set([
   'observer',
   'observer-activity',
 ])
+
+/**
+ * Adds to `lists` the names the project's `.claude/settings.json` and
+ * `settings.local.json` set for them (projectLists). Declared here, not in
+ * `register`: the engine lets `$` reach only a function at the top of the file.
+ */
+async function addProjectLists($: Pick<EngineInterface, 'session' | 'fs' | 'ui'>, lists: ProjectLists, log: boolean): Promise<void> {
+  const root = await $.session.root()
+  for (const file of ['settings.json', 'settings.local.json']) {
+    const path = `${root}/.claude/${file}`
+    try {
+      if (!(await $.fs.exists(path))) continue
+      const found = projectLists(await $.fs.read(path))
+      const added = PROJECT_LISTS.filter((key) => found[key].size > 0).map((key) => {
+        for (const name of found[key]) lists[key].add(name)
+        return `${key} +${[...found[key]].join(',')}`
+      })
+      if (log && added.length > 0) $.ui.log(`[jev-skill-suggestion] project options from ${path}: ${added.join('; ')}`)
+    } catch (error) {
+      $.ui.log(`[jev-skill-suggestion] could not read ${path}: ${String(error)}`)
+    }
+  }
+}
 
 export const register: Register = (on, options) => {
   const text = (key: string, fallback: string) =>
@@ -179,12 +204,19 @@ export const register: Register = (on, options) => {
   on('ui.render', { component: 'PromptHint' }, (_$, e, next) =>
     statusText ? next({ ...e, props: { ...e.props, tail: ` · ${statusText.replace(/^jev · /, 'jev: ')}` } }) : next(e),
   )
+  const gateExempt = parseNames(text('gateExempt', ''))
   const policy: PolicyConfig = {
     shortlist: Math.max(1, Math.round(number('shortlist', 3))),
     gateThreshold: number('gateThreshold', 0.3),
     fitsThreshold: number('fitsThreshold', 0.3),
-    gateExempt: parseNames(text('gateExempt', '')),
+    gateExempt,
   }
+
+  // The project's settings add names to the three lists above. Read once, by
+  // whichever hook runs first, so the trimmed listing stays the same all
+  // session and the prompt cache holds.
+  const lists: ProjectLists = { alwaysListed, neverSuggested, gateExempt }
+  let projectRead: Promise<void> | null = null
 
   // The names every skill_listing attachment carried so far. Once non-empty,
   // only these are offered to the decision model: the listing is the engine's
@@ -225,6 +257,7 @@ export const register: Register = (on, options) => {
   let lastWithheld = ''
 
   on('prompt.attachment', { type: 'skill_listing' }, async ($, e, next) => {
+    await (projectRead ??= addProjectLists($, lists, logDecisions))
     if (!announced) {
       announced = true
       if (logDecisions) {
@@ -280,6 +313,7 @@ export const register: Register = (on, options) => {
   })
 
   on('prompt.submit', async ($, e, next) => {
+    await (projectRead ??= addProjectLists($, lists, logDecisions))
     if (!announced) {
       announced = true
       if (logDecisions) {
