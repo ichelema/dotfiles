@@ -362,10 +362,6 @@ _lnav_run() {  # $1 = prefisso ("command" o "sudo"), resto = argomenti di lnav
 lnav()  { _lnav_run command "$@" }
 slnav() { _lnav_run sudo "$@" }  # log leggibili solo da root
 
-# zj-radar: Zellij non passa ai plugin i colori del terminale (default_bg null) e il radar usa un fallback quasi nero.
-# Dichiarare fg/bg del pane (OSC 10/11, colori Nord) gli fa derivare il pannello dal tema reale.
-[[ -n $ZELLIJ ]] && printf '\e]10;#D8DEE9\a\e]11;#142433\a'
-
 # >>> zj-radar shell marks >>>
 # Managed by `zj-radar setup shell`: OSC 133 prompt marks, so Zellij sees each
 # command's exit code. Remove with `zj-radar setup shell zsh --uninstall`.

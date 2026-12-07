@@ -260,15 +260,12 @@ alias kitty="kitty --single-instance "
 # GTK_THEME: dentro termway manca il servizio XFCE che comunica il tema scuro;
 # Nordic-termway è Nordic senza l'ombra GTK, che in termway appare come un alone;
 # ADW_DEBUG_COLOR_SCHEME: le app libadwaita (es. satty) ignorano GTK_THEME, così sono scure
-# In Zellij lo sfondo del pane fissato con OSC 11 (zj-radar, più sotto) fa colorare ogni cella,
-# e kitty disegna sotto quelle celle le immagini di termway (z-index minimo): schermo vuoto.
-# Lo azzera (OSC 110/111) per la durata di termway e poi rimette i colori di zj-radar.
+# In Zellij uno sfondo del pane fissato con OSC 11 (da un programma eseguito prima) fa colorare
+# ogni cella, e kitty disegna sotto quelle celle le immagini di termway (z-index minimo): schermo
+# vuoto. Prima di termway lo riporta al default del terminale (OSC 110/111).
 _tw_run() {
   [[ -n $ZELLIJ ]] && printf '\e]110\a\e]111\a'
   GTK_THEME=Nordic-termway ADW_DEBUG_COLOR_SCHEME=prefer-dark termway "$@"
-  local rc=$?
-  [[ -n $ZELLIJ ]] && printf '\e]10;#D8DEE9\a\e]11;#142433\a'
-  return $rc
 }
 unalias tw twd 2>/dev/null
 tw() { _tw_run --kitty --no-jpeg --scale 1.25 --no-splash -- "$@" }
@@ -445,10 +442,6 @@ _lnav_run() {  # $1 = prefisso ("command" o "sudo"), resto = argomenti di lnav
 }
 lnav()  { _lnav_run command "$@" }
 slnav() { _lnav_run sudo "$@" }  # log leggibili solo da root (caddy, fail2ban)
-
-# zj-radar: Zellij non passa ai plugin i colori di WezTerm (default_bg null) e il radar usa un fallback quasi nero.
-# Dichiarare fg/bg del pane (OSC 10/11, valori di colors/nord.lua di WezTerm) gli fa derivare il pannello dal tema reale.
-[[ -n $ZELLIJ ]] && printf '\e]10;#D8DEE9\a\e]11;#142433\a'
 
 # >>> zj-radar shell marks >>>
 # Managed by `zj-radar setup shell`: OSC 133 prompt marks, so Zellij sees each
