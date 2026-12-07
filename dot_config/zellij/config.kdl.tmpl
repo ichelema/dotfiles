@@ -151,18 +151,6 @@ keybinds clear-defaults=true {
 {{- end }}
     // Workspace = sessioni: Alt+. → w
     session {
-{{- if stat (joinPath $home ".local/share/zaag/zaag-sidebar.wasm") }}
-        // zaag: lista ricercabile degli agenti (Alt+. → w → g), solo dove è installato il plugin
-        bind "g" {
-            LaunchOrFocusPlugin "file:{{ $home }}/.local/share/zaag/zaag-sidebar.wasm" {
-                floating true
-                move_to_focused_tab true
-                mode "picker"
-                zaag "{{ $home }}/.local/bin/zaag"
-            }
-            SwitchToMode "locked"
-        }
-{{- end }}
         bind "s" {
             LaunchOrFocusPlugin "session-manager" {
                 floating true
