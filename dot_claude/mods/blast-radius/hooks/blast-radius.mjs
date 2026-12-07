@@ -3,10 +3,13 @@
 //
 // Blast Radius: queues a risky Bash command and shows what it would change.
 //
-// tool.call (Bash): if the command is risky, work out its blast radius, refuse
-// the call at once and add the command to a queue. The agent goes on working.
-// ui.render (Pane): draws the queue, one Yes/No pair per command. Yes runs the
-// command in bash from the mod itself, No drops it; either way the row leaves.
+// tool.call (Bash): if the command is risky, work out its blast radius, add the
+// command to a queue and hold the call up to HOLD_MS. A Yes in that time lets
+// the Bash tool run it, a No refuses it; past it the call is refused and the
+// agent goes on working.
+// ui.render (Pane): draws the queue, one Yes/No pair per command. After the
+// hold, Yes runs the command in bash from the mod itself, No drops it; either
+// way the row leaves.
 // If the surface won't place the pane (a narrow terminal), the same queue is
 // drawn in the AbovePrompt band instead.
 //
@@ -16,9 +19,12 @@
 const PANE_ID = "blast-radius";
 const LIST_MAX = 10;
 const RUN_LIMIT_MS = 10 * 60 * 1000; // ceiling of $.process.run
+// How long a risky call waits for Yes/No before it is refused and stays queued.
+// Well under the hook's 10 s budget: past that, the engine runs the call itself.
+const HOLD_MS = 5000;
 
-// Commands waiting for Yes/No, oldest first. The agent is never held: a risky
-// call is refused at once and lands here. Yes runs it in bash, No drops it.
+// Commands waiting for Yes/No, oldest first. A risky call lands here and is
+// held HOLD_MS; then it is refused and waits here for Yes (run in bash) or No.
 const queue = [];
 let nextId = 1;
 // What the user decided (Yes ran / Yes failed / No) and the agent hasn't read
@@ -89,11 +95,28 @@ export function register(on) {
     const report = cwd === null
       ? { summary: `${risk.label} in ${risk.dir}`, lines: [], note: `Couldn't find the folder ${risk.dir}, so I couldn't measure what this would change.` }
       : await measure($, risk, cwd);
-    const item = { id: nextId++, command, cwd: sessionCwd, risk, report, running: false };
+    const item = { id: nextId++, command, cwd: sessionCwd, risk, report, running: false, held: null, choice: null };
     queue.push(item);
     await showQueue($, queue.length === 1);
+    // `choice`, not the race's winner: a press that lands after the sleep ended
+    // but before this hook resumes is still answered here.
+    const decided = new Promise((resolve) => {
+      item.held = resolve;
+    });
+    try {
+      await Promise.race([decided, $.clock.sleep(HOLD_MS, { signal: next.signal })]);
+    } catch {
+      // the call was abandoned (the user interrupted): the command stays queued
+    }
+    item.held = null;
+    if (item.choice === "yes") {
+      return next(e);
+    }
+    if (item.choice === "no") {
+      return { deny: `Blast Radius: the user pressed No on this command (#${item.id}); it did not run. Do not retry it.` };
+    }
     return {
-      deny: `Blast Radius queued this command as #${item.id}: the user runs it by hand (Yes) or drops it (No). It would: ${report.summary}. Do not retry it and do not assume it ran; go on with the rest of the task. The user's answer reaches you later, with a tool result or the next prompt.`,
+      deny: `Blast Radius queued this command as #${item.id}: the user did not answer within ${HOLD_MS / 1000} seconds, and runs it by hand (Yes) or drops it (No). It would: ${report.summary}. Do not retry it and do not assume it ran; go on with the rest of the task. The user's answer reaches you later, with a tool result or the next prompt.`,
     };
   });
 
@@ -520,7 +543,21 @@ function paneRows() {
 // failed. A running row answers no second press.
 function decide($, item, choice) {
   return async () => {
-    if (item.running) {
+    // A row answered while held takes no second press, or a quick second Yes
+    // would run it here too.
+    if (item.running || item.choice !== null) {
+      return;
+    }
+    if (item.held) {
+      // The call is still held: its hook answers the agent, and on Yes the Bash
+      // tool runs the command, so the agent reads its output.
+      item.choice = choice;
+      item.held();
+      const i = queue.indexOf(item);
+      if (i >= 0) {
+        queue.splice(i, 1);
+      }
+      await showQueue($, false);
       return;
     }
     if (choice === "yes") {

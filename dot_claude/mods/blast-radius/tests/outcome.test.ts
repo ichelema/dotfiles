@@ -1,8 +1,9 @@
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 
-// The agent learns what the user pressed: each Yes/No outcome rides on the main
-// loop's next tool result (or deny), else on the next prompt, and only once.
+// The agent learns what the user pressed after the hold: each Yes/No outcome rides
+// on the main loop's next tool result (or deny), else on the next prompt, and only once.
 test('outcome: Yes/No reach the agent with the next tool result or prompt, once', async ($, on) => {
+  const clock = mock.clock(on)
   on('session.start', () => ({ cwd: '/w' }) as never)
   on('session.cwd', () => ({ value: '/w' }) as never)
   on('ui.open', () => ({ value: { isPlaced: true } }) as never)
@@ -17,7 +18,13 @@ test('outcome: Yes/No reach the agent with the next tool result or prompt, once'
   on('prompt.submit', (_$, e) => ({ text: e.text, context: e.context }) as never)
   await $.session.start({ cwd: '/w', surface: 'terminal', isInteractive: true } as never)
 
-  const call = (command: string, extra = {}) => $.tool.call({ tool: 'Bash', tool_use_id: command, command, ...extra } as never)
+  // Nobody presses during the hold: the clock runs past it.
+  const call = async (command: string, extra = {}) => {
+    const r = $.tool.call({ tool: 'Bash', tool_use_id: command, command, ...extra } as never)
+    await clock.settle()
+    await clock.advance(5000)
+    return r
+  }
   await call('rm -rf build')
   await call('git clean -fdx')
   await call('git reset --hard')

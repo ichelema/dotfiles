@@ -1,10 +1,10 @@
 # Blast Radius
 
-A Claude Code mod that queues a risky shell command and shows you what it would change, so you run it by hand or drop it. Claude is never held: it gets a refusal at once and goes on with the task.
+A Claude Code mod that queues a risky shell command and shows you what it would change, so you run it by hand or drop it. Claude waits at most 5 seconds for your answer, then gets a refusal and goes on with the task.
 
 ## What this shows
 
-When Claude calls Bash with one of the commands below, Blast Radius refuses the call at once, works out what the command would touch, and adds it to a pane. Each queued command has two buttons: **Yes** runs it in `bash -c` from the folder Claude was in (the mod runs it, not Claude), **No** drops it. A row that ran leaves the list with a toast; a row that failed stays in red with the tail of its stderr until **Dismiss**. The pane closes when the list is empty. Claude sees the refusal with the queue number and the summary. Your answer (Yes and it ran, Yes and it failed, or No) reaches Claude once: with the main loop's next tool result, or with your next prompt if the turn has ended.
+When Claude calls Bash with one of the commands below, Blast Radius works out what the command would touch, adds it to a pane and holds the call for 5 seconds. A **Yes** in that time lets the Bash tool run the command, so Claude reads its output; a **No** refuses it. With no answer, the call is refused and the command stays in the pane. Each queued command has two buttons: **Yes** runs it in `bash -c` from the folder Claude was in (the mod runs it, not Claude), **No** drops it. A row that ran leaves the list with a toast; a row that failed stays in red with the tail of its stderr until **Dismiss**. The pane closes when the list is empty. Claude sees the refusal with the queue number and the summary. Your answer (Yes and it ran, Yes and it failed, or No) reaches Claude once: with the main loop's next tool result, or with your next prompt if the turn has ended.
 
 | Command | What the pane shows |
 |---|---|
@@ -20,7 +20,7 @@ Every other command runs as normal. If the command line moves first, with `cd di
 
 The patterns it demonstrates:
 
-- Refusing a `tool.call` at once with `{ deny }` and a reason Claude can act on, while a pane that outlives the hook keeps the queue.
+- Holding a `tool.call` a few seconds with `$.clock.sleep` (well inside the hook's 10-second budget), then refusing it with `{ deny }` and a reason Claude can act on, while a pane that outlives the hook keeps the queue.
 - Running a command from a Button's `onPress` with `$.process.run(["bash", "-c", ...])`, outside any hook budget.
 - Drawing the same queue in a `Pane`, or in the `AbovePrompt` band when the terminal is too narrow for a pane.
 - Measuring with `$.process.run`, passing paths as arguments so nothing in them runs as shell.

@@ -1,9 +1,10 @@
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 
-// Interactive: a risky command is refused at once and queued; the agent is never held.
+// Interactive: a risky command nobody answers within the hold is refused and queued.
 // Yes runs it through bash from the mod, No drops it; a success leaves the pane, a
 // failure stays on it in red with the tail of stderr until Dismiss.
-test('queue: deny at once, Yes runs in bash, No drops, a failure stays until Dismiss', async ($, on) => {
+test('queue: deny after the hold, Yes runs in bash, No drops, a failure stays until Dismiss', async ($, on) => {
+  const clock = mock.clock(on)
   const ran: string[][] = []
   on('session.start', () => ({ cwd: '/w' }) as never)
   on('session.cwd', () => ({ value: '/w' }) as never)
@@ -20,7 +21,12 @@ test('queue: deny at once, Yes runs in bash, No drops, a failure stays until Dis
   on('tool.call', () => ({ result: { ran: true } as never }))
   await $.session.start({ cwd: '/w', surface: 'terminal', isInteractive: true } as never)
 
-  const call = (command: string) => $.tool.call({ tool: 'Bash', tool_use_id: command, command } as never)
+  const call = async (command: string) => {
+    const r = $.tool.call({ tool: 'Bash', tool_use_id: command, command } as never)
+    await clock.settle()
+    await clock.advance(5000)
+    return r
+  }
   expect(await call('rm -rf build')).toMatchObject({ deny: expect.stringContaining('queued this command as #1') })
   expect(await call('git clean -fdx')).toMatchObject({ deny: expect.stringContaining('queued this command as #2') })
   expect(await call('git reset --hard')).toMatchObject({ deny: expect.stringContaining('queued this command as #3') })
