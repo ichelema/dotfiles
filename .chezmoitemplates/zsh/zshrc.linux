@@ -263,8 +263,13 @@ alias kitty="kitty --single-instance "
 # In Zellij uno sfondo del pane fissato con OSC 11 (da un programma eseguito prima) fa colorare
 # ogni cella, e kitty disegna sotto quelle celle le immagini di termway (z-index minimo): schermo
 # vuoto. Prima di termway lo riporta al default del terminale (OSC 110/111).
+# Zellij non inoltra il mouse a pixel (DECSET 1016) che termway attiva vedendo TERM=xterm-kitty:
+# i clic arrivano in celle, termway li legge come pixel e finiscono nell'angolo in alto a sinistra.
 _tw_run() {
-  [[ -n $ZELLIJ ]] && printf '\e]110\a\e]111\a'
+  if [[ -n $ZELLIJ ]]; then
+    printf '\e]110\a\e]111\a'
+    local -x TERMWAY_PIXEL_MOUSE=0
+  fi
   GTK_THEME=Nordic-termway ADW_DEBUG_COLOR_SCHEME=prefer-dark termway "$@"
 }
 unalias tw twd 2>/dev/null
