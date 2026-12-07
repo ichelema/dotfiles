@@ -13,7 +13,7 @@ trap 'rm -f "$new"' EXIT
 : >"$state"
 # Esce quando sway si chiude e il suo socket Wayland sparisce.
 while [[ -S ${XDG_RUNTIME_DIR:-/tmp}/$WAYLAND_DISPLAY ]]; do
-  sleep 0.5
+  sleep 3
   timeout 2 cat </dev/tcp/127.0.0.1/7778 >"$new" 2>/dev/null || continue
   [[ -s $new ]] || continue
   cmp -s "$new" "$state" && continue
