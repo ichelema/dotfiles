@@ -11,25 +11,41 @@ import type { Style } from './theme'
 
 type Hunk = { oldStart: number; newStart: number; lines: string[] }
 
-export type PatchFile = { path?: string; hunks: Hunk[] }
+// `numbered` è falso quando almeno un blocco di modifica non ha i numeri di riga.
+export type PatchFile = { path?: string; hunks: Hunk[]; numbered: boolean }
 
 const HUNK = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/
+const BODY = /^[ +\-\\]/
 
 const sidePath = (spec: string): string => spec.replace(/\t.*$/, '').replace(/^"(.*)"$/, '$1').replace(/^[ab]\//, '')
 
+// Un diff scritto a mano spesso non ha righe @@: vale come un solo blocco di modifica senza numeri
+// di riga, ma solo se ogni riga è di diff. Con una riga di prosa resta il blocco di codice.
+const isBare = (lines: string[]): boolean => lines.every(line => line === '' || BODY.test(line) || line.startsWith('diff --git ') || line.startsWith('index '))
+
 // Testo di un diff unificato (git diff, diff -u) diviso per file. Una riga vuota dentro un blocco
 // di modifica conta come contesto vuoto; le righe di intestazione (index, mode) chiudono il blocco.
+// Una riga @@ senza numeri (`@@ ## Sezione`) apre un blocco senza numeri di riga.
 export const parsePatch = (source: string[]): PatchFile[] => {
   const lines = source.map(line => line.replace(CONTROL, ''))
   while (lines.length && lines[lines.length - 1] === '') lines.pop()
+  const bare = !lines.some(line => line.startsWith('@@')) && isBare(lines)
   const files: PatchFile[] = []
   let file: PatchFile | undefined
   let hunk: Hunk | undefined
   const open = (): PatchFile => {
-    file = { hunks: [] }
+    file = { hunks: [], numbered: true }
     files.push(file)
     hunk = undefined
     return file
+  }
+  // Il file va aperto prima di creare il blocco: open() azzera `hunk`.
+  const start = (numbers: RegExpExecArray | null): Hunk => {
+    const target = file ?? open()
+    const next: Hunk = { oldStart: Number(numbers?.[1] ?? 1), newStart: Number(numbers?.[2] ?? 1), lines: [] }
+    target.hunks.push(next)
+    if (!numbers) target.numbered = false
+    return next
   }
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!
@@ -46,13 +62,14 @@ export const parsePatch = (source: string[]): PatchFile[] => {
       i++
       continue
     }
-    const head = HUNK.exec(line)
-    if (head) {
-      hunk = { oldStart: Number(head[1]), newStart: Number(head[2]), lines: [] }
-      ;(file ?? open()).hunks.push(hunk)
+    if (line.startsWith('@@')) {
+      hunk = start(HUNK.exec(line))
       continue
     }
-    if (!hunk) continue
+    if (!hunk) {
+      if (!bare || !BODY.test(line)) continue
+      hunk = start(null)
+    }
     if (line === '') hunk.lines.push(' ')
     else if (line[0] === ' ' || line[0] === '+' || line[0] === '-' || line[0] === '\\') hunk.lines.push(line)
     else hunk = undefined
@@ -85,6 +102,9 @@ const numbered = (file: PatchFile): Numbered => {
   })
   return { rows, old }
 }
+
+// Cifre della colonna dei numeri di riga; 0 quando il diff non ha i numeri.
+const digits = (file: PatchFile, { rows, old }: Numbered): number => (file.numbered ? String(Math.max(0, ...rows.map(r => r.num), ...old)).length : 0)
 
 type Pair = { left: number | null; right: number | null; gap: boolean }
 
@@ -129,9 +149,10 @@ const pieceWidth = (part: Piece[]): number => (part.length ? width(part.map(p =>
 
 const drawFile = (el: ElementTable, style: Style, file: PatchFile, columns: number, key: string, budget: { left: number }): RenderElement | null => {
   const { Box, Text } = el
-  const { rows, old } = numbered(file)
+  const nums = numbered(file)
+  const { rows, old } = nums
   if (rows.length === 0) return null
-  const paint = kit.diffPaint(style, String(Math.max(0, ...rows.map(r => r.num), ...old)).length)
+  const paint = kit.diffPaint(style, digits(file, nums))
   const { half, lead, room } = geometry(style, paint, columns)
   const segments = kit.diffSegments(style, rows, file.path)
   const flags = kit.wordFlags(rows, segments)
@@ -146,7 +167,9 @@ const drawFile = (el: ElementTable, style: Style, file: PatchFile, columns: numb
     const bg = paint.tints[r.mark]
     const cells = parts[at]!.map((part, n) => {
       const pad = half - lead - pieceWidth(part)
-      const drawn = kit.lineText(el, style, paint, r, `${k}.${n}`, n, part, pad)
+      // lineText scrive il numero solo sulla prima riga visiva (n = 0): senza numeri tutte le righe
+      // passano come continuazioni, con la colonna dei numeri larga 0.
+      const drawn = kit.lineText(el, style, paint, r, `${k}.${n}`, file.numbered ? n : 1, part, pad)
       return bg || pad <= 0 ? drawn : [...drawn, <Text key={`${k}.${n}.p`}>{' '.repeat(pad)}</Text>]
     })
     return { cells, bg }
@@ -189,10 +212,7 @@ const isDiffLang = (lang: string | undefined): boolean => /^(diff|patch)$/i.test
 // Ogni lato deve avere spazio per il codice: con `split` basta poco, con `auto` serve AUTO_ROOM.
 const fits = (style: Style, files: PatchFile[], columns: number): boolean => {
   const least = style.diffLayout === 'split' ? SPLIT_ROOM : AUTO_ROOM
-  return files.every(file => {
-    const { rows, old } = numbered(file)
-    return geometry(style, kit.diffPaint(style, String(Math.max(0, ...rows.map(r => r.num), ...old)).length), columns).room >= least
-  })
+  return files.every(file => geometry(style, kit.diffPaint(style, digits(file, numbered(file))), columns).room >= least)
 }
 
 export const drawDiffs = (el: ElementTable, style: Style, blocks: Block[], columns: number, drawn: Drawn = new Map()): Drawn => {

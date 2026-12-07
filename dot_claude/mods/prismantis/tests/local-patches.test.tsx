@@ -659,3 +659,44 @@ test('diffLayout: several files in one block, plain diff -u headers, a new file 
   expect(await ui.find({ type: 'Text', text: /^two\.md $/ })).toBeDefined()
   await ui.unmount()
 })
+
+test('diffLayout: a hand-written diff without @@ lines draws side by side, without line numbers', async $ => {
+  const body = [' - due round consecutivi;', '-- un fix ne introduce un altro.', '+- i fix spostano il difetto', '+  invece di toglierlo.']
+  const files = parsePatch(body)
+  expect(files).toHaveLength(1)
+  expect(files[0]!.numbered).toBe(false)
+  expect(files[0]!.hunks[0]!.lines).toEqual(body)
+  const ui = await mountDiff($, 160, ['Proposta:', '', '```diff', ...body, '```'].join('\n'))
+  const rows = await pairRows(ui)
+  expect(rows).toHaveLength(3)
+  expect(rows[1]!.text).toMatch(/- - un fix ne introduce un altro\. +│ +\+ - i fix spostano il difetto/)
+  expect(rows[2]!.text).toMatch(/^ +│ +\+ {3}invece di toglierlo\./)
+  // nessuna colonna di numeri: il testo non ha cifre
+  expect(rows.every(r => !/\d/.test(r.text!))).toBe(true)
+  expect(new Set(rows.map(r => r.text!.indexOf('│'))).size).toBe(1)
+  await ui.unmount()
+})
+
+test('diffLayout: a block that starts with @@, and @@ lines without numbers', async $ => {
+  const first = parsePatch(['@@ -62,2 +62,2 @@', ' ctx', '-a', '+b'])
+  expect(first).toHaveLength(1)
+  expect(first[0]!.numbered).toBe(true)
+  expect(first[0]!.hunks[0]).toEqual({ oldStart: 62, newStart: 62, lines: [' ctx', '-a', '+b'] })
+  const ui = await mountDiff($, 160, ['```diff', '@@ -62,2 +62,2 @@', ' ctx', '-a', '+b', '```'].join('\n'))
+  const rows = (await ui.findAll({ type: 'Box' })).filter(n => /^ds0\.f0\.p\d+\.0$/.test(n.key ?? ''))
+  expect(rows[1]!.text).toMatch(/63 - a +│ 63 \+ b/)
+  await ui.unmount()
+  const titled = parsePatch(['@@ ## Loop', ' Ripeti round', '-massimo di 3 round.', '+massimo di 3 round, compreso quello di verifica.', '@@ ## Uscita', ' Esci dal loop'])
+  expect(titled).toHaveLength(1)
+  expect(titled[0]!.numbered).toBe(false)
+  expect(titled[0]!.hunks.map(h => h.lines.length)).toEqual([3, 1])
+})
+
+test('diffLayout: a diff block with a line of prose and no @@ stays a code block', async $ => {
+  const text = ['Nota:', '', '```diff', 'prima la riga vecchia, poi la nuova', '-vecchia', '+nuova', '```'].join('\n')
+  expect(parsePatch(text.split('\n').slice(3, -1))).toEqual([])
+  const ui = await mountDiff($, 160, text)
+  expect(await pairRows(ui)).toHaveLength(0)
+  expect(await ui.find({ type: 'Text', text: /── diff/ })).toBeDefined()
+  await ui.unmount()
+})
