@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Paste dal PC dentro sway annidato in termway.
+# termway riceve il paste del PC come bracketed paste, lo scrive nella propria
+# clipboard e invia Ctrl+V a sway: l'app però incolla la clipboard di sway,
+# che è separata. termway non ha il protocollo data-control, quindi
+# `wl-paste --watch` non può seguirne la clipboard. Questo loop legge invece
+# il testo della clipboard del PC dal tunnel SSH inverso (127.0.0.1:7778,
+# socat di pi-clipd sul PC) e lo copia nella clipboard di sway.
+set -u
+state=${XDG_RUNTIME_DIR:-/tmp}/sway-termway-clip-from-pc
+new=$(mktemp) || exit 1
+trap 'rm -f "$new"' EXIT
+: >"$state"
+# Esce quando sway si chiude e il suo socket Wayland sparisce.
+while [[ -S ${XDG_RUNTIME_DIR:-/tmp}/$WAYLAND_DISPLAY ]]; do
+  sleep 0.5
+  timeout 2 cat </dev/tcp/127.0.0.1/7778 >"$new" 2>/dev/null || continue
+  [[ -s $new ]] || continue
+  cmp -s "$new" "$state" && continue
+  cp "$new" "$state"
+  # Testo già presente in sway (copia fatta dentro sway e passata al PC):
+  # non sostituisce la selezione dell'app, che può avere formati più ricchi.
+  wl-paste -n -t text 2>/dev/null | cmp -s - "$new" && continue
+  wl-copy -t text/plain <"$new"
+done

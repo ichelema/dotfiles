@@ -39,7 +39,9 @@ for_window [app_id="com.gabm.satty"] exec ~/.config/sway-termway/satty-grow
 
 # Clipboard: ogni copia fatta dentro sway passa a termway, che la manda al PC via OSC 52.
 # TW_PARENT_DISPLAY è il display Wayland di termway, salvato dall'alias twd prima di avviare sway.
-exec wl-paste --watch sh -c 'WAYLAND_DISPLAY=$TW_PARENT_DISPLAY wl-copy'
+exec sh -c 'exec wl-paste --watch ~/.config/sway-termway/clip-to-termway "$TW_PARENT_DISPLAY"'
+# Paste dal PC: copia in sway il testo della clipboard del PC (tunnel SSH 7778).
+exec ~/.config/sway-termway/clip-from-pc
 
 # Scorciatoie: tutte e solo ctrl+alt ($mod), una sola combinazione da ricordare.
 # Verificate contro ~/.config/hyprland.lua del PC: Hyprland usa solo ctrl+alt+Canc,

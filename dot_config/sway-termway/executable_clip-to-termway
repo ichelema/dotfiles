@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Copia dentro sway -> clipboard di termway, che la manda al PC via OSC 52.
+# Eseguito da `wl-paste --watch` a ogni cambio di selezione in sway: legge la
+# nuova selezione da stdin e la copia sul display di termway passato come argomento.
+set -u
+dst=${1:?uso: clip-to-termway <display-wayland-di-termway>}
+state=${XDG_RUNTIME_DIR:-/tmp}/sway-termway-clip-from-pc
+tmp=$(mktemp) || exit 1
+trap 'rm -f "$tmp"' EXIT
+cat >"$tmp"
+# Selezione vuota (es. app chiusa): non cancella la clipboard del PC.
+[[ -s $tmp ]] || exit 0
+# Testo appena arrivato dal PC (clip-from-pc): non lo rimanda al PC.
+cmp -s "$tmp" "$state" 2>/dev/null && exit 0
+WAYLAND_DISPLAY=$dst wl-copy <"$tmp"
