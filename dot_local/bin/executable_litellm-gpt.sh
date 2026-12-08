@@ -38,6 +38,10 @@ ${REPOSITORY_INSTRUCTIONS}
 EOF
 )"
 
-TOOLS="Agent,Bash,CronCreate,CronDelete,CronList,Edit,Glob,Grep,ListAgents,ListMcpResourcesTool,LSP,Read,ReadMcpResourceDirTool,ReadMcpResourceTool,ScheduleWakeup,SendMessage,Skill,TaskCreate,TaskGet,TaskList,TaskOutput,TaskStop,TaskUpdate,WaitForMcpServers,WebFetch,WebSearch,Write"
+# Stesse esclusioni dell'alias claude in .zshrc.
+DISALLOWED_TOOLS="DesignSync,NotebookEdit,PowerShell,Artifact,ArtifactComments,ArtifactData,ArtifactCheck,SendFeedback"
 
-exec claude --tools "$TOOLS" --append-system-prompt "$ENVIRONMENT_CONTEXT" "$@"
+# Mantiene la lista dei task anche con un ID modello personalizzato.
+export CLAUDE_CODE_ENABLE_TODO_TOOLS=1
+
+exec claude --disallowedTools "$DISALLOWED_TOOLS" --system-prompt-file "$HOME/.claude/system-prompt.md" --append-system-prompt "$ENVIRONMENT_CONTEXT" "$@"
