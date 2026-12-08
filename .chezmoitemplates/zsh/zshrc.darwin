@@ -153,6 +153,8 @@ load_zsh_plugins
 eval "$(mise activate zsh)"
 
 # Smarter cd command for your terminal
+# Di default zoxide esclude $HOME dal database: vuoto = nessuna esclusione
+export _ZO_EXCLUDE_DIRS=
 eval "$(zoxide init zsh --cmd cd)"
 
 #  ╔═╗╦ ╦╔╗╔╔═╗╔╦╗╦╔═╗╔╗╔
