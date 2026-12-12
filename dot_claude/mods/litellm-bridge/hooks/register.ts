@@ -57,7 +57,7 @@ const OVERRIDE = /^\s*\[litellm-model:\s*([\w.-]+)\s*\]/m
 // prima del cambio hanno ancora le istruzioni con [gpt-model: …]).
 const RENAMED = /^\s*\[gpt-model:\s*([\w.-]+)\s*\]/m
 const CLAUDE = /^claude-(?:opus|sonnet|haiku|fable)(?:-|$)/
-const HINT = ' Per un altro modello o effort metti nel prompt la riga [litellm-model: <alias LiteLLM>], es. [litellm-model: claude-gpt-6-2-astra-high], per Gemini 4 Neon [litellm-model: claude-gemini-4-neon] o, per DeepSeek Flash, [litellm-model: claude-deepseek-flash].'
+const HINT = ' Per un altro modello o effort metti nel prompt la riga [litellm-model: <alias LiteLLM>], es. [litellm-model: claude-gpt-6-3-astra-high], per Gemini 4 Neon [litellm-model: claude-gemini-4-neon] o, per DeepSeek Flash, [litellm-model: claude-deepseek-flash].'
 const promptText = (m: any): string =>
   typeof m?.content === 'string' ? m.content
     : (Array.isArray(m?.content) ? m.content : []).filter((b: any) => b?.type === 'text').map((b: any) => b.text).join('\n')

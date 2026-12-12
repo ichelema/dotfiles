@@ -85,9 +85,9 @@ const sentFor = async ($: any, on: any, content: unknown) => {
 test('[litellm-model: …] nel prompt cambia modello ed effort della chiamata', async ($, on) => {
   const sent = await sentFor($, on, [
     { type: 'text', text: '<system-reminder>promemoria del motore</system-reminder>' },
-    { type: 'text', text: '[litellm-model: claude-gpt-6-2-astra-high]\nAnalizza il deadlock.' },
+    { type: 'text', text: '[litellm-model: claude-gpt-6-3-astra-high]\nAnalizza il deadlock.' },
   ])
-  expect(sent.model).toBe('claude-gpt-6-2-astra-high')
+  expect(sent.model).toBe('claude-gpt-6-3-astra-high')
   expect(sent.output_config).toEqual({ effort: 'high' })
 })
 
