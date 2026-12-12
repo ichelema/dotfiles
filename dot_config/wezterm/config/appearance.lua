@@ -5,6 +5,9 @@ local colors = require('colors.nord')
 return {
     term = "xterm-256color",
     enable_kitty_graphics = true,
+    -- termway manda un'immagine kitty nuova per ogni frame: con i 256 posti di default
+    -- la cache delle immagini decodificate arriva a qualche GB
+    glyph_cache_image_cache_size = 16,
     animation_fps = 60,
     max_fps = 60,
     front_end = 'OpenGL',
