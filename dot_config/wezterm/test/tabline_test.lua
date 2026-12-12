@@ -8,7 +8,8 @@ package.preload['wezterm'] = function()
   return {
     nerdfonts = setmetatable({}, { __index = function(_, k) return '<' .. k .. '>' end }),
     on = function(ev, f) handlers[ev] = f end,
-    truncate_right = function(s, n) return s:sub(1, n) end,
+    -- come il vero WezTerm, che converte n in usize e rifiuta i negativi
+    truncate_right = function(s, n) assert(n >= 0, 'error converting Lua integer to usize (out of range)') return s:sub(1, n) end,
     column_width = function(s) return #s end, -- conta i byte: nei test di larghezza solo ASCII
     format = function(cells) local t = {} for _, c in ipairs(cells) do if c.Text then t[#t+1] = c.Text end end return table.concat(t) end,
     home_dir = [[C:\Users\en27553]],
@@ -61,6 +62,7 @@ check('tab: inattiva Nord, pallino arancio', bgs(c)[1] == '#3B4252' and fgs(c)[1
 local short = local_tab(1, false); short.active_pane.foreground_process_name = 'zsh'
 check('tab: larghezza minima 18', width(fmt_tab(short)) == 18)
 check('tab: mai oltre max_width', width(fmt_tab(short, false, 12)) <= 12)
+check('tab: max_width sotto il contorno, nessun errore', pcall(fmt_tab, short, false, 4))
 check('tab: stacco di mezza cella in fondo', txt(fmt_tab(short)):sub(-3) == '▐')
 short.panes = { { has_unseen_output = true } }
 check('tab: pallino in fondo, niente ~', txt(fmt_tab(short)):find('  ● ▐$') ~= nil and not txt(fmt_tab(short)):find('~'))

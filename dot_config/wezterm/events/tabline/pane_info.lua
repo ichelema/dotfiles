@@ -23,9 +23,10 @@ M.tab_title = function(process_name, static_title, active_title, max_width, inse
       title = active_title:gsub(':%s*[Zz][Ss][Hh]$', '') .. '  '
    end
 
-   if title:len() > max_width - inset then
-      local diff = title:len() - max_width + inset
-      title = wezterm.truncate_right(title, title:len() - diff)
+   -- con tab molto strette max_width è minore di inset: truncate_right rifiuta le larghezze negative
+   local room = math.max(max_width - inset, 0)
+   if title:len() > room then
+      title = wezterm.truncate_right(title, room)
    end
 
    return title
