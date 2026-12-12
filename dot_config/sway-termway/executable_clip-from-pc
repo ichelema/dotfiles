@@ -11,8 +11,10 @@ state=${XDG_RUNTIME_DIR:-/tmp}/sway-termway-clip-from-pc
 new=$(mktemp) || exit 1
 trap 'rm -f "$new"' EXIT
 : >"$state"
-# Esce quando sway si chiude e il suo socket Wayland sparisce.
-while [[ -S ${XDG_RUNTIME_DIR:-/tmp}/$WAYLAND_DISPLAY ]]; do
+# Esce quando sway non risponde più sul suo socket IPC (SWAYSOCK, ereditato da exec).
+# Il solo file del socket Wayland non basta: se sway muore di colpo alla chiusura
+# del pane, il file resta e il loop, fuori dalla sessione del pty, non riceve SIGHUP.
+while timeout 2 swaymsg -q -t get_version 2>/dev/null; do
   sleep 3
   timeout 2 cat </dev/tcp/127.0.0.1/7778 >"$new" 2>/dev/null || continue
   [[ -s $new ]] || continue
