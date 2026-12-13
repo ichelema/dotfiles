@@ -419,6 +419,13 @@ function zle-line-finish {
 }
 zle -N zle-line-finish
 
+# Paste: toglie gli a-capo finali (es. selezione che sconfina nella riga sotto), altrimenti finiscono
+# nel comando e il cursore va a capo. Gancio di bracketed-paste-magic, il widget di paste caricato da OMZ
+_paste_trim_newlines() {
+  while [[ $PASTED == *[$'\r\n'] ]]; do PASTED=${PASTED%?}; done
+}
+zstyle :bracketed-paste-magic paste-init _paste_trim_newlines
+
 # Prompt: Starship. Va DOPO i widget zle: così wrappa il tuo zle-keymap-select e il prompt si ridisegna in modalità vi.
 if command -v starship >/dev/null 2>&1; then
   export STARSHIP_CONFIG="$HOME/.config/starship/starship.toml"
