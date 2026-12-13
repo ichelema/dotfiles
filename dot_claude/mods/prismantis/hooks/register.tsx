@@ -11,7 +11,7 @@ import { artColors, clipboardCommand, drawsImages, imageCommand } from './clipbo
 import { FIGURE_HINT } from './figure'
 import { drawDiagrams } from './mermaid'
 import type { Nav, NavWay } from './nav'
-import { navConfirmed, navPress, navRefused, newNav, noteSeen, spotsOf, textKey, toolKey } from './nav'
+import { isVccSummary, navConfirmed, navKey, navPress, navRefused, newNav, noteSeen, spotsOf, toolKey } from './nav'
 import { drawDiffs } from './diffsplit' // local: diffLayout
 import type { CallWatch, CopyButton, DrawPaste, Drawn, Fold, Hues, Script, TerminalEnv } from './render'
 import { MARK, SCRIPT_SHOW, SCRIPT_TOOL, bashEdits, chipLabel, drawScript, dropRunning, scriptChip, lineCount, drawMath, drawsHyperlinks, editNotes, fileRoot, hasShellOutput, instanceKey, isPlan, isReadOnlyCall, leftToEngine, markerRoom, mirrored, noteTip, pasteLang, pathsToProbe, planBlock, drawsOwnFill, planRoom, toolPathsToProbe, remember, rememberCall, renderBashEdits, renderBlocks, renderDiffCard, renderDiffOutput, diffOutput, resultText, renderExpandedCall, renderFailure, renderPlan, renderPlanHead, renderReply, renderShellResult, renderToolGroup, renderToolText, renderToolRow, renderTurnDuration, swapTurnLine, renderUserPrompt, promptSource, replyRoom, replyStyleFor, scriptLines, takesClickableMarks, takesEditorLinks, takesHttpLinks, takesMonoText, watchCalls, withoutBashEdits } from './render'
@@ -1012,7 +1012,7 @@ const NAV_READ_MS = 100
 const readSession = ($: EngineInterface, nav: Nav, read: { busy: boolean }) => {
   if (read.busy) return
   read.busy = true
-  $.clock.after(NAV_READ_MS, () => void $.session.messages().then(entries => void (nav.spots = spotsOf(entries)), () => undefined).finally(() => (read.busy = false)))
+  $.clock.after(NAV_READ_MS, () => void $.session.messages().then(entries => void (nav.spots = spotsOf(entries, true)), () => undefined).finally(() => (read.busy = false))) // local: messageNav sui prompt (nav.ts)
 }
 
 const scrollNav = ($: EngineInterface, nav: Nav, read: { busy: boolean }, way: NavWay) => {
@@ -1077,8 +1077,10 @@ export const register: Register = (on, options) => {
     const nav = newNav()
     const read = { busy: false }
     on('ui.render', { component: ['UserMessage', 'AssistantMessage', 'ToolUse', 'ToolGroup', 'ToolResult'], surface: 'terminal' }, async ($, e, next) => {
-      const key = e.component === 'UserMessage' || e.component === 'AssistantMessage' ? textKey(e.props.text) : toolKey(e.component === 'ToolGroup' ? (e.props.calls[0]?.tool_use_id ?? e.requestId) : e.props.tool_use_id)
-      if (noteSeen(nav, e.requestId, key, e.props.onScreen, e.component === 'AssistantMessage' || (e.component === 'UserMessage' && ownPrompt(e.props)))) readSession($, nav, read)
+      // local: messageNav sui prompt (nav.ts). La chiave di un comando slash è la riga digitata, e solo i prompt
+      // della persona sono messaggi: le risposte di Claude e il riassunto di vcc-compact restano righe di posizione
+      const key = e.component === 'UserMessage' || e.component === 'AssistantMessage' ? navKey(e.props.text) : toolKey(e.component === 'ToolGroup' ? (e.props.calls[0]?.tool_use_id ?? e.requestId) : e.props.tool_use_id)
+      if (noteSeen(nav, e.requestId, key, e.props.onScreen, e.component === 'UserMessage' && ownPrompt(e.props) && !isVccSummary(e.props.text))) readSession($, nav, read)
       return next(e)
     })
     on('ui.render', { component: 'AbovePrompt', surface: 'terminal' }, async ($, e, next) =>

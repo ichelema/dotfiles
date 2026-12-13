@@ -41,11 +41,31 @@ const seenNow = (nav: Nav, id: string, row: Row): Seen | null => {
 export const textKey = (text: string) => `text:${text.replace(/\s+/g, ' ').trim().slice(0, 80)}`
 export const toolKey = (id: string) => `tool:${id}`
 
-export const spotsOf = (entries: readonly Entry[]): Spot[] =>
+// local: messageNav sui prompt. Con `prompts` (register.tsx lo passa sempre) ▲ e ▼ si fermano solo sui prompt
+// della persona e sui suoi comandi slash, non sui messaggi di Claude né sulla riga del riassunto di vcc-compact;
+// senza resta il comportamento di upstream. Un comando slash sta in sessione come blocco di tag
+// (`<command-message>`, o `<command-name>` per primo in un comando locale), ma la sua riga UserMessage mostra
+// `/nome argomenti`: la chiave è quella riga, così la riga si piazza e il salto arriva esatto.
+const COMMAND_HEAD = /^(?:\s*<(command-[a-z]+)>[\s\S]*?<\/\1>)+/
+
+export const typedCommand = (text: string): string | undefined => {
+  const head = COMMAND_HEAD.exec(text)?.[0]
+  const name = head && /<command-name>([\s\S]*?)<\/command-name>/.exec(head)?.[1]?.trim()
+  if (!head || !name) return undefined
+  return `${name} ${/<command-args>([\s\S]*?)<\/command-args>/.exec(head)?.[1]?.trim() ?? ''}`.trim()
+}
+
+export const navKey = (text: string) => textKey(typedCommand(text) ?? text)
+
+export const isVccSummary = (text: string) => text.trimStart().startsWith('[vcc-compact]')
+
+const isPrompt = (entry: Entry) => entry.role === 'user' && (typedCommand(entry.text) !== undefined || (!engineTag(entry.text) && !isVccSummary(entry.text)))
+
+export const spotsOf = (entries: readonly Entry[], prompts = false): Spot[] =>
   entries.map(entry => {
-    const text = entry.text ? textKey(entry.text) : undefined
+    const text = entry.text ? (prompts ? navKey(entry.text) : textKey(entry.text)) : undefined
     const keys = [...entry.toolUses.map(use => toolKey(use.tool_use_id)), ...(text ? [text] : [])]
-    return text ? { keys, text, stop: entry.role === 'assistant' || !engineTag(entry.text) } : { keys, stop: false }
+    return text ? { keys, text, stop: prompts ? isPrompt(entry) : entry.role === 'assistant' || !engineTag(entry.text) } : { keys, stop: false }
   })
 
 export const noteSeen = (nav: Nav, id: string, key: string, onScreen: Seen | null | undefined, isMessage: boolean): boolean => {

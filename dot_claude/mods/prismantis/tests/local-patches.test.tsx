@@ -10,6 +10,8 @@ import { PRESET_NAMES, PRESETS } from '../hooks/presets'
 import { width } from '../hooks/layout'
 import { resolveStyle } from '../hooks/theme'
 import { parsePatch } from '../hooks/diffsplit' // local: diffLayout
+import { navKey, navPress, newNav, noteSeen, spotsOf, textKey, toolKey, typedCommand } from '../hooks/nav'
+import type { Entry, Seen } from '../hooks/nav'
 
 const call = (tool: string, input: unknown, id: string, isErrored = false) => ({ tool_use_id: id, tool, input, isRunning: false, isErrored, isInterrupted: false })
 const toolResult = (tool: string, output: unknown, id: string, isErrored = false) =>
@@ -728,4 +730,62 @@ test('diffLayout: a diff block with a line of prose and no @@ stays a code block
   expect(await pairRows(ui)).toHaveLength(0)
   expect(await ui.find({ type: 'Text', text: /── diff/ })).toBeDefined()
   await ui.unmount()
+})
+
+// local: messageNav sui prompt. Le voci dei comandi sono come nei transcript veri: un comando che va al
+// modello comincia da <command-message>, uno locale da <command-name> con le righe rientrate.
+const navYou = (text: string): Entry => ({ role: 'user', text, toolUses: [] })
+const navClaude = (text: string, tools: string[] = []): Entry => ({ role: 'assistant', text, toolUses: tools.map(tool_use_id => ({ tool_use_id })) })
+const REVIEW = '<command-message>3_independent-review</command-message>\n<command-name>/3_independent-review</command-name>\n<command-args>ICH-12</command-args>'
+const EFFORT = '<command-name>/effort</command-name>\n            <command-message>effort</command-message>\n            <command-args>max</command-args>'
+const navTop: Seen = { first: 0, last: 3, of: 4 }
+
+test('messageNav prompts: a slash command keys as the line typed, local or prompt command alike', () => {
+  expect(typedCommand(REVIEW)).toBe('/3_independent-review ICH-12')
+  expect(typedCommand(EFFORT)).toBe('/effort max')
+  expect(typedCommand('<command-name>/clear</command-name>\n            <command-message>clear</command-message>\n            <command-args></command-args>')).toBe('/clear')
+  expect(typedCommand('/effort max')).toBeUndefined()
+  expect(typedCommand('<div>fix this</div>')).toBeUndefined()
+  expect(navKey(REVIEW)).toBe(textKey('/3_independent-review ICH-12'))
+  expect(navKey('/3_independent-review ICH-12')).toBe(navKey(REVIEW))
+  // un comando che vcc-compact ricostruisce porta le istruzioni dopo i tag: la chiave resta la riga digitata
+  expect(navKey(`${REVIEW}\n# Review\nRead <command-name>/other</command-name> too`)).toBe(textKey('/3_independent-review ICH-12'))
+})
+
+test('messageNav prompts: only your prompts and slash commands are stops, not Claude, engine tags or the vcc-compact summary', () => {
+  const session = [navYou('fix the bug'), navClaude('done', ['t1']), navYou(REVIEW), navYou(EFFORT), navYou('<task-notification>x</task-notification>'), navYou('<local-command-stdout>Set effort</local-command-stdout>'), navYou('[vcc-compact] summary'), navYou('<div>fix this</div>')]
+  expect(spotsOf(session, true).map(spot => spot.stop)).toEqual([true, false, true, true, false, false, false, true])
+  // senza `prompts` le fermate restano quelle di upstream
+  expect(spotsOf(session).map(spot => spot.stop)).toEqual([true, true, false, false, false, false, true, true])
+})
+
+test('messageNav prompts: ▲ and ▼ step through your prompts and slash commands, passing over Claude', () => {
+  const nav = newNav()
+  nav.spots = spotsOf([navYou('first prompt'), navClaude('reply one'), navYou(REVIEW), navClaude('review done', ['t1']), navYou('second prompt'), navClaude('reply two')], true)
+  const rows: [string, string, Seen | null, boolean][] = [
+    ['p1', navKey('first prompt'), null, true],
+    ['r1', navKey('reply one'), null, false],
+    // la riga che il motore disegna per il comando mostra la riga digitata
+    ['cmd', navKey('/3_independent-review ICH-12'), null, true],
+    ['t1', toolKey('t1'), null, false],
+    ['rv', navKey('review done'), null, false],
+    ['p2', navKey('second prompt'), null, true],
+    ['r2', navKey('reply two'), navTop, false],
+  ]
+  for (const [id, key, onScreen, isMessage] of rows) noteSeen(nav, id, key, onScreen, isMessage)
+  expect(navPress(nav, 'up')).toEqual({ to: 'p2' })
+  expect(navPress(nav, 'up')).toEqual({ to: 'cmd' })
+  expect(navPress(nav, 'up')).toEqual({ to: 'p1' })
+  expect(navPress(nav, 'up')).toBeUndefined()
+  expect(navPress(nav, 'down')).toEqual({ to: 'cmd' })
+  expect(navPress(nav, 'down')).toEqual({ to: 'p2' })
+  expect(navPress(nav, 'down')).toBeUndefined()
+})
+
+test('messageNav prompts: ▲ under a long reply of Claude cut at the top goes to your prompt, not to the start of the reply', () => {
+  const nav = newNav()
+  nav.spots = spotsOf([navYou('first prompt'), navClaude('a long reply')], true)
+  noteSeen(nav, 'p1', navKey('first prompt'), null, true)
+  noteSeen(nav, 'r1', navKey('a long reply'), { first: 3, last: 10, of: 20 }, false)
+  expect(navPress(nav, 'up')).toEqual({ to: 'p1' })
 })
