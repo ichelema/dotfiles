@@ -4,9 +4,9 @@ import type { Engine } from 'claude-code/testing'
 import { expect, mock, test } from 'claude-code/testing'
 
 import { FIGURE_HINT } from '../hooks/figure'
-import { HINT, ISSUE_HINT, KEY_POINT_HINT, setupParts, setupSteps, setupText } from '../hooks/help'
+import { HINT, ISSUE_HINT, KEY_POINT_HINT, PROSE_STYLE_HINT, setupParts, setupSteps, setupText } from '../hooks/help'
 import { fileHref, fileTarget } from '../hooks/filelink'
-import { PRESET_NAMES } from '../hooks/presets'
+import { PRESET_NAMES, PRESETS } from '../hooks/presets'
 import { width } from '../hooks/layout'
 import { resolveStyle } from '../hooks/theme'
 import { parsePatch } from '../hooks/diffsplit' // local: diffLayout
@@ -360,6 +360,12 @@ test('keyPointHint: with diagram hints off the key point hint still goes once', 
   for (const context of seen.slice(1)) expect(context ?? []).toEqual([])
 })
 
+for (const proseStyle of ['shaped', 'clauses'] as const) test(`proseStyle ${proseStyle}: the prose style hint goes with the first prompt only`, { options: { proseStyle, diagramHints: false } }, async ($, on) => {
+  const seen = await contextsOf($, on, 3)
+  expect(seen[0]).toEqual([PROSE_STYLE_HINT])
+  for (const context of seen.slice(1)) expect(context ?? []).toEqual([])
+})
+
 test('lists get no copy button', async $ => {
   const ui = await $.ui.mount({ plugin: 'prismantis', surface: 'terminal', component: 'AssistantMessage', props: { text: '- one\n- two', isFirstOfReply: true }, viewport: { columns: 80, rows: 20 } })
   const labels = (await ui.findAll({ type: 'Button' })).map(b => b.props.label)
@@ -630,6 +636,29 @@ test('diffLayout: auto needs room for both sides, split draws side by side in a 
 test('diffLayout: split draws side by side at 80 columns', { options: { diffLayout: 'split' } }, async $ => {
   const ui = await mountDiff($, 80)
   expect(await pairRows(ui)).toHaveLength(4)
+  await ui.unmount()
+})
+
+// local: versione dei test upstream "a fenced diff block draws added and removed lines in the theme diff colors" e
+// "a fenced diff block in a theme with no diff colors keeps the number and flag colors" (#696), che falliscono per
+// scelta: con diffLayout auto a 120 colonne il blocco è affiancato. Qui gli stessi controlli dove resta un blocco di codice
+const FENCED = '```diff\n const a = 1\n-const b = 2\n+const b = 3\n```'
+const inked = async (ui: Awaited<ReturnType<typeof mountDiff>>, color: string | undefined) =>
+  (await ui.findAll({ type: 'Text' })).filter(n => n.props.color === color).map(n => n.text ?? '').join('|')
+
+for (const [diffLayout, columns] of [['unified', 120], ['auto', 80]] as const) test(`diffLayout ${diffLayout} at ${columns} columns: a fenced diff block that stays code takes the theme diff colors (#696)`, { options: { theme: 'nord', diffLayout } }, async $ => {
+  const ui = await mountDiff($, columns, FENCED)
+  expect(await pairRows(ui)).toHaveLength(0)
+  expect(await inked(ui, PRESETS.nord.diffAdded)).toContain('const b = 3')
+  expect(await inked(ui, PRESETS.nord.diffRemoved)).toContain('const b = 2')
+  expect(await inked(ui, PRESETS.nord.diffAdded)).not.toContain('const a = 1')
+  await ui.unmount()
+})
+
+test('diffLayout unified: a fenced diff block in a theme with no diff colors keeps the number and flag colors (#696)', { options: { theme: 'mono', numberColor: '#00aa00', codeFlagColor: '#aa0000', diffLayout: 'unified' } }, async $ => {
+  const ui = await mountDiff($, 120, FENCED)
+  expect(await inked(ui, '#00aa00')).toContain('const b = 3')
+  expect(await inked(ui, '#aa0000')).toContain('const b = 2')
   await ui.unmount()
 })
 

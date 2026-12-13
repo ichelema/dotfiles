@@ -155,7 +155,7 @@ const drawFile = (el: ElementTable, style: Style, file: PatchFile, columns: numb
   const paint = kit.diffPaint(style, digits(file, nums))
   const { half, lead, room } = geometry(style, paint, columns)
   const segments = kit.diffSegments(style, rows, file.path)
-  const flags = kit.wordFlags(rows, segments)
+  const flags = kit.wordFlags(rows, segments, kit.drawnAsWritten(style, rows))
   const parts = rows.map((r, i) => {
     const rich = kit.visualRows(kit.tabbed(kit.wordPieces(segments[i]!, flags[i] ?? null)), room)
     return kit.spend(budget, kit.lineCost(rich, paint.look === 'bar', false, TEXT_ROW)) ? rich : kit.visualRows(kit.tabbed(kit.plainParts(r.text)[0]!), room)

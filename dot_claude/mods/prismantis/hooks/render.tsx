@@ -25,11 +25,12 @@ import type { Heat } from './heat-table'
 import { treeLook, treeOf, treeRows } from './tree-table'
 import type { Tree } from './tree-table'
 import { pivotOf } from './pivot-table'
+import { proseHeight, renderProse } from './prose'
 import { testReport } from './test-report'
 import type { PrismToken } from './vendor/prism.js'
 import { languages, tokenize } from './vendor/prism.js'
 import { fileTarget } from './filelink' // local: fullPaths sugli href vscode:// di editorPaths
-import { DEFAULT_COLUMNS, DESKTOP_ROOM, cells, clusters, columnWidths, graphemes, longestWord, mostLines, textRows, widestLine, width, wrapRanges } from './layout'
+import { DEFAULT_COLUMNS, DESKTOP_ROOM, breaksBetweenLetters, cells, clusters, columnWidths, graphemeJoins, graphemes, longestWord, mostLines, textRows, widestLine, width, wrapRanges } from './layout'
 
 const sliceInline = (nodes: Inline[], from: number, to: number): Inline[] => {
   const out: Inline[] = []
@@ -110,8 +111,7 @@ export const drawsHyperlinks = (env: TerminalEnv): boolean => {
     || env.TERMINAL_EMULATOR === 'JetBrains-JediTerm'
 }
 
-type Reach = Pick<Style, 'httpLinks' | 'editorLinks' | 'obsidianLinks' | 'fileLinks' | 'pathLinks' | 'fullPaths' | 'hyperlinks' | 'cwd' | 'home' | 'found' | 'editorPaths'>
-
+type Reach = Pick<Style, 'httpLinks' | 'editorLinks' | 'obsidianLinks' | 'slackTeams' | 'namedFileLinks' | 'fileLinks' | 'pathLinks' | 'fullPaths' | 'hyperlinks' | 'cwd' | 'home' | 'found' | 'editorPaths'>
 
 const LAUNCHERS = new Set([
   'app', 'command', 'tool', 'terminal', 'pkg', 'mpkg', 'mobileconfig', 'prefpane', 'workflow', 'action', 'fileloc', 'inetloc', 'webloc',
@@ -246,6 +246,21 @@ const hidesFile = (reach: Reach, n: Extract<Inline, { kind: 'link' }>, href: str
   return shown === undefined || shown !== withoutSlash(linkPath(root, href))
 }
 
+const FILE_NAMED = /\.[a-z0-9]{1,10}$/i
+const PATH_SHAPED = /[/\\\u2044\u2215\u2571\u29f8\ufe68\uff0f\uff3c]|^(~|file:)/i
+
+const namesHomeFile = (reach: Reach, n: Extract<Inline, { kind: 'link' }>, href: string): boolean => {
+  const root = reach.fileLinks ?? 'file://'
+  const home = withoutSlash(reach.home.replace(/\\/g, '/').replace(/^(?=[a-z]:)/i, '/'))
+  const path = withoutSlash(linkPath(root, href))
+  if (!reach.namedFileLinks || !reach.hyperlinks || !home || home === '/' || path === undefined) return false
+  const label = n.text.trim()
+  if (label.replace(ZERO_WIDTH, '') !== label || PATH_SHAPED.test(label) || labelPath(reach, root, label) !== undefined) return false
+  const name = label.replace(/[.,;:!?]+$/, '')
+  if (FILE_NAMED.test(name) && label !== path.slice(path.lastIndexOf('/') + 1)) return false
+  return !path.split(/[\\/]/).some(part => part === '..' || part === '.') && path.startsWith(`${home}/`)
+}
+
 const ZERO_WIDTH = /[\p{Cf}\u034f\u180e]/gu
 
 const WEB_TLDS = new Set(['com', 'org', 'net', 'io', 'dev', 'app', 'ai', 'co', 'gov', 'edu', 'info', 'biz', 'me', 'xyz', 'example', 'test', 'uk', 'de', 'fr', 'eu', 'ie', 'il', 'ca', 'au', 'jp', 'cn', 'ru', 'br', 'in'])
@@ -274,9 +289,25 @@ const spoofs = (label: string, href: string): boolean => {
 
 const drawnLink = (n: Extract<Inline, { kind: 'link' }>, reach: Reach): Inline => {
   const href = reach.fileLinks !== null && /^file:/i.test(n.href) ? fileHref(reach.fileLinks, n.href) : n.href
-  if (!isHyperlink(n.href, reach) || encodedLength(href) > LINK_MAX || hidesFile(reach, n, href) || spoofs(n.text, n.href)) return { kind: 'text', text: plainLink(n.text.replace(ZERO_WIDTH, ''), n.href) }
+  if (!isHyperlink(n.href, reach) || encodedLength(href) > LINK_MAX || (hidesFile(reach, n, href) && !namesHomeFile(reach, n, href)) || spoofs(n.text, n.href)) return { kind: 'text', text: plainLink(n.text.replace(ZERO_WIDTH, ''), n.href) }
   if (!reach.hyperlinks && /^file:/i.test(n.href)) return { kind: 'path', text: n.text }
-  return href === n.href ? n : { ...n, href }
+  const slack = slackHref(reach, href)
+  const target = slack !== undefined && encodedLength(slack) <= LINK_MAX ? slack : href
+  return target === n.href ? n : { ...n, href: target }
+}
+
+const SLACK_MESSAGE = /^https:\/\/([a-z0-9-]+(?:\.enterprise)?\.slack\.com)\/archives\/([CGD][A-Z0-9]{8,})\/p(\d{10})(\d{6})(?:\?([^#]*))?(?:#.*)?$/
+
+const slackHref = (reach: Reach, href: string): string | undefined => {
+  const m = reach.slackTeams.size > 0 && reach.editorLinks && reach.hyperlinks ? SLACK_MESSAGE.exec(href) : null
+  const team = m ? reach.slackTeams.get(m[1]!) : undefined
+  if (!m || !team) return undefined
+  const message = `${m[3]}.${m[4]}`
+  const query = new URLSearchParams(m[5] ?? '')
+  const written = query.get('thread_ts')
+  if (written !== null && !/^\d{10}\.\d{6}$/.test(written)) return undefined
+  const thread = written ?? message
+  return `slack://channel?team=${team}&id=${m[2]}&message=${message}&thread_ts=${thread}`
 }
 
 const linksAsPath = (path: string): boolean => !path.startsWith('/') || /^\/[^/]+\/+[^/]/.test(path.replace(/\.+$/, ''))
@@ -490,7 +521,7 @@ const drawable = (block: Block, reach: Reach): Block => {
   if (reach.editorPaths?.size) return hyperlinkBlock(block, reach)
   const cached = hyperlinked.get(block) ?? {}
   hyperlinked.set(block, cached)
-  const key = `${+reach.httpLinks}${+reach.editorLinks}${+reach.obsidianLinks}${+reach.hyperlinks}${+reach.fullPaths}${reach.fileLinks ?? ''}\0${reach.found?.size ?? 0}${reach.pathLinks ? `\0${reach.home}\0${reach.cwd}` : ''}`
+  const key = `${+reach.httpLinks}${+reach.editorLinks}${+reach.obsidianLinks}${[...reach.slackTeams].join()}${+reach.namedFileLinks}${+reach.hyperlinks}${+reach.fullPaths}${reach.fileLinks ?? ''}\0${reach.found?.size ?? 0}${reach.pathLinks ? `\0${reach.home}\0${reach.cwd}` : ''}`
   return (cached[key] ??= hyperlinkBlock(block, reach))
 }
 
@@ -510,7 +541,7 @@ const blockHeight = (block: Block, w: number, style: Style): number => {
     case 'heading':
       return 2 * textRows(displayText(block.inline), w - 4) + 2
     case 'paragraph':
-      return textRows(displayText(block.inline), w)
+      return style.proseStyle === 'off' ? textRows(displayText(block.inline), w) : proseHeight(block.inline, w, style.proseStyle)
     case 'list':
       return block.items.reduce((sum, item) => {
         const pad = item.depth * 2 + item.marker.length + 4
@@ -546,6 +577,12 @@ const tintLook = (tint: string | undefined): { italic?: true; color?: string; di
 const wrapInline = (nodes: Inline[], w: number): Inline[][] => {
   const text = inlineText(nodes)
   return width(text) <= w && !text.includes('\n') ? [nodes] : wrapRanges(text, w).map(([a, b]) => sliceInline(nodes, a, b))
+}
+
+const cjkFlow = (el: ElementTable, style: Style, nodes: Inline[], columns: number, key: string, look: TextLook): RenderElement | null => {
+  const text = inlineText(nodes)
+  if (style.gridFace || !breaksBetweenLetters(text) || width(text) <= columns || containsRtl(nodes)) return null
+  return <el.Box key={key} flexDirection="column">{renderFlow(el, style, wrapInline(nodes, columns), key, look)}</el.Box>
 }
 
 export const mirrored = (style: Style) => style.shape === 'mirror'
@@ -685,8 +722,8 @@ const pressInline = (el: ElementTable, style: Style, nodes: Inline[], columns: n
 export const PRISM_COLORS: Record<string, keyof Theme> = {
   comment: 'codeComment', prolog: 'codeComment', doctype: 'codeComment', cdata: 'codeComment',
   string: 'codeString', char: 'codeString', 'template-string': 'codeString', 'attr-value': 'codeString', url: 'codeString',
-  number: 'number', boolean: 'number', constant: 'number', symbol: 'number', inserted: 'number',
-  keyword: 'codeFlag', important: 'codeFlag', atrule: 'codeFlag', rule: 'codeFlag', deleted: 'codeFlag',
+  number: 'number', boolean: 'number', constant: 'number', symbol: 'number', inserted: 'diffAdded',
+  keyword: 'codeFlag', important: 'codeFlag', atrule: 'codeFlag', rule: 'codeFlag', deleted: 'diffRemoved',
   function: 'codeCommand', 'class-name': 'codeCommand', builtin: 'codeCommand', key: 'codeCommand', selector: 'codeCommand',
   property: 'link', tag: 'link', 'attr-name': 'emphasis', variable: 'emphasis', regex: 'path',
 }
@@ -695,14 +732,66 @@ type Segment = { text: string; color?: string; italic: boolean }
 
 const shownCode = (text: string, style: Style, room?: number, command = false): string => (style.reorder ? codeVisual(text, style.shape, room, width, command) : text)
 
-const flatten = (tokens: PrismToken[], style: Style, color?: string, italic = false): Segment[] =>
-  tokens.flatMap(token => {
-    if (typeof token === 'string') return [{ text: token, color, italic }]
-    const names = [token.type, ...(Array.isArray(token.alias) ? token.alias : token.alias ? [token.alias] : [])]
-    const slot = names.map(n => PRISM_COLORS[n]).find(Boolean)
-    const inner = Array.isArray(token.content) ? token.content : [token.type === 'comment' && typeof token.content === 'string' && style.reorder ? commentVisual(token.content, style.shape) : token.content]
-    return flatten(inner, style, slot ? style.theme[slot] : color, italic || token.type === 'comment')
-  })
+const slotOf = (token: Exclude<PrismToken, string>): keyof Theme | undefined => {
+  const own = PRISM_COLORS[token.type]
+  if (own || !token.alias) return own
+  if (typeof token.alias === 'string') return PRISM_COLORS[token.alias]
+  for (const name of token.alias) {
+    const found = PRISM_COLORS[name]
+    if (found) return found
+  }
+  return undefined
+}
+
+const pushPiece = (row: Segment[], text: string, color: string | undefined, italic: boolean, style: Style, room?: number): void => {
+  const shown = !style.reorder || italic ? text : shownCode(text, style, room)
+  const last = style.reorder ? undefined : row[row.length - 1]
+  if (last && last.color === color && last.italic === italic) last.text += shown
+  else row.push({ text: shown, color, italic })
+}
+
+const pushLines = (out: Segment[][], text: string, firstBr: number, color: string | undefined, italic: boolean, style: Style, shown: number, room?: number): boolean => {
+  let from = 0
+  let at = firstBr
+  for (;;) {
+    const piece = at === -1 ? text.slice(from) : text.slice(from, at)
+    if (piece) pushPiece(out[out.length - 1]!, piece, color, italic, style, room)
+    if (at === -1) return false
+    if (out.length === shown) return true
+    out.push([])
+    from = at + 1
+    at = text.indexOf('\n', from)
+  }
+}
+
+const pushText = (out: Segment[][], text: string, color: string | undefined, italic: boolean, style: Style, shown: number, room?: number): boolean => {
+  if (!text) return false
+  const br = text.indexOf('\n')
+  if (br !== -1) return pushLines(out, text, br, color, italic, style, shown, room)
+  pushPiece(out[out.length - 1]!, text, color, italic, style, room)
+  return false
+}
+
+const inkOf = (theme: Theme, slot: keyof Theme): string | undefined =>
+  theme[slot] ?? (slot === 'diffAdded' ? theme.number : slot === 'diffRemoved' ? theme.codeFlag : undefined)
+
+const walkToken = (out: Segment[][], token: PrismToken, style: Style, color: string | undefined, italic: boolean, shown: number, room?: number): boolean => {
+  if (typeof token === 'string') return pushText(out, token, color, italic, style, shown, room)
+  const slot = slotOf(token)
+  const nextColor = slot ? inkOf(style.theme, slot) : color
+  const nextItalic = italic || token.type === 'comment'
+  const content = token.content
+  if (typeof content === 'string') {
+    const text = token.type === 'comment' && style.reorder ? commentVisual(content, style.shape) : content
+    return pushText(out, text, nextColor, nextItalic, style, shown, room)
+  }
+  return Array.isArray(content) ? walkTokens(out, content, style, nextColor, nextItalic, shown, room) : walkToken(out, content, style, nextColor, nextItalic, shown, room)
+}
+
+const walkTokens = (out: Segment[][], tokens: PrismToken[], style: Style, color: string | undefined, italic: boolean, shown: number, room?: number): boolean => {
+  for (const token of tokens) if (walkToken(out, token, style, color, italic, shown, room)) return true
+  return false
+}
 
 const KEPT_CHARS = 1000000
 const keptTotals = new WeakMap<Map<string, unknown>, { size: number; chars: number }>()
@@ -742,41 +831,74 @@ const grammarFor = (lang: string) => {
   return grammar !== null && typeof grammar === 'object' ? grammar : undefined
 }
 
-const shownSegment = (seg: Segment, piece: string, style: Style, room?: number): Segment => ({ ...seg, text: seg.italic ? piece : shownCode(piece, style, room) })
-
 const LONG_WORD = 1000
 
-const hasLongWord = (code: string): boolean => code.split(/[^$\w\xA0-\uFFFF]/).some(word => word.length > LONG_WORD)
+const IN_WORD = Uint8Array.from({ length: 128 }, (_, code) => (code === 36 || code === 95 || (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) ? 1 : 0))
+
+const isWordCode = (ch: number): boolean => ch >= 0xa0 || IN_WORD[ch] === 1
+
+const hasLongWord = (code: string): boolean => {
+  const len = code.length
+  if (len <= LONG_WORD) return false
+  for (let pos = LONG_WORD; pos < len; ) {
+    if (!isWordCode(code.charCodeAt(pos))) {
+      pos += LONG_WORD + 1
+      continue
+    }
+    let left = pos - 1
+    while (left >= 0 && isWordCode(code.charCodeAt(left))) left--
+    let right = pos + 1
+    while (right < len && isWordCode(code.charCodeAt(right))) right++
+    if (right - left - 1 > LONG_WORD) return true
+    pos = right + LONG_WORD + 1
+  }
+  return false
+}
 
 const segmentRows = (style: Style, lines: string[], lang: string, room?: number, shown = lines.length, isOpen = false): Segment[][] | null => {
   const grammar = grammarFor(lang)
   if (!grammar) return null
-  const code = (isOpen ? lines.slice(0, shown) : lines).join('\n')
+  const code = !isOpen && lines.length === 1 ? lines[0]! : (isOpen ? lines.slice(0, shown) : lines).join('\n')
   const cache = highlighted.get(style.theme) ?? new Map<string, Segment[][] | null>()
   highlighted.set(style.theme, cache)
   return remember(cache, `${style.reorder ? style.shape : ''}\0${room ?? ''}\0${lang}\0${shown}\0${code}`, () => (hasLongWord(code) ? null : tokenRows(style, code, grammar, shown, room)))
 }
 
-const tokenRows = (style: Style, code: string, grammar: object, shown: number, room?: number): Segment[][] => {
-  const out: Segment[][] = [[]]
-  for (const seg of flatten(tokenize(code, grammar), style)) {
-    for (const [i, piece] of seg.text.split('\n').entries()) {
-      if (i > 0 && out.push([]) > shown) return keptRows(style, out.slice(0, shown))
-      if (piece) out[out.length - 1]!.push(shownSegment(seg, piece, style, room))
-    }
-  }
-  return keptRows(style, out)
+const appendSeg = (row: Segment[], text: string, color: string | undefined, italic: boolean): void => {
+  if (!text) return
+  const last = row[row.length - 1]
+  if (last && last.color === color && last.italic === italic) last.text += text
+  else row.push({ text, color, italic })
 }
 
-const keptRows = (style: Style, rows: Segment[][]): Segment[][] => (style.reorder ? rows : rows.map(mergeRuns))
+const walkFlat = (row: Segment[], tokens: PrismToken[], theme: Theme, color: string | undefined, italic: boolean): void => {
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i]!
+    if (typeof token === 'string') {
+      appendSeg(row, token, color, italic)
+      continue
+    }
+    const slot = PRISM_COLORS[token.type] ?? (token.alias ? slotOf(token) : undefined)
+    const nextColor = slot ? inkOf(theme, slot) : color
+    const nextItalic = italic || token.type === 'comment'
+    const content = token.content
+    if (typeof content === 'string') appendSeg(row, content, nextColor, nextItalic)
+    else if (Array.isArray(content)) walkFlat(row, content, theme, nextColor, nextItalic)
+    else walkFlat(row, [content], theme, nextColor, nextItalic)
+  }
+}
 
-const mergeRuns = (row: Segment[]): Segment[] =>
-  row.reduce<Segment[]>((runs, seg) => {
-    const last = runs[runs.length - 1]
-    if (last && last.color === seg.color && last.italic === seg.italic) runs[runs.length - 1] = { ...last, text: last.text + seg.text }
-    else runs.push(seg)
-    return runs
-  }, [])
+const tokenRows = (style: Style, code: string, grammar: object, shown: number, room?: number): Segment[][] => {
+  const tokens = tokenize(code, grammar)
+  if (!style.reorder && code.indexOf('\n') === -1) {
+    const row: Segment[] = []
+    walkFlat(row, tokens, style.theme, undefined, false)
+    return [row]
+  }
+  const out: Segment[][] = [[]]
+  walkTokens(out, tokens, style, undefined, false, shown, room)
+  return out
+}
 
 const highlightBlock = ({ Text }: ElementTable, style: Style, lines: string[], lang: string, key: string, room?: number, shown?: number, isOpen?: boolean): RenderElement[] | null => {
   const rows = segmentRows(style, lines, lang, room, shown, isOpen)
@@ -1151,6 +1273,13 @@ const laidWidth = (style: Style, widths: number[], columns: number, box: boolean
 
 const laidLine = (style: Style) => (style.gridFace ? { flexWrap: 'nowrap' as const } : {})
 
+const SOFT_BREAK: Inline = { kind: 'text', text: '\u200B' }
+
+const laidBreak = (style: Style, runs: Inline[], floor: number): Inline[] => {
+  const text = inlineText(runs)
+  return style.gridFace && width(text) > floor && !/\s/.test(text) ? [...runs, SOFT_BREAK] : runs
+}
+
 const laidRuleSpace = (style: Style) => (style.gridFace ? { marginY: 1, ...laidLine(style) } : {})
 
 const laidCell = (style: Style, box: boolean) => (style.gridFace ? { alignItems: 'flex-start' as const, ...(box ? { paddingY: 1 } : {}) } : {})
@@ -1268,7 +1397,7 @@ const renderTable = (el: ElementTable, style: Style, block: Extract<Block, { kin
       {order.map((c, i) => {
         const w = widths[c]!
         const cell = cellFlow(style, cells[c]!, held, marked)
-        const content = cell ? cell.lines[0]! : cells[c]!
+        const content = laidBreak(style, cell ? cell.lines[0]! : cells[c]!, words[c]!)
         const side = mirror ? (base.align[c] === 'center' ? 'center' : 'flex-start') : cell?.base === 'R' && block.align[c] !== 'center' ? 'flex-end' : justify(c)
         const runs = isHeader ? headerRuns(content) : content
         const face = isHeader ? { bold: true, color: t.tableHeader } : look(at)(c, cells[c]!, own({ color: t.tableText }))
@@ -1426,7 +1555,8 @@ const renderParagraph = (el: ElementTable, style: Style, block: Extract<Block, {
   const rtl = flowOf(style, block.inline, columns)
   if (rtl?.base === 'R') return <Box key={key} flexDirection="column" {...(mirrored(style) ? {} : { alignItems: 'flex-end' as const })}>{renderFlow(el, style, rtl.lines, key, prose(style))}</Box>
   const inline = rtl ? rtl.lines[0]! : block.inline
-  return ruledParagraph(el, style, inline, columns, key, tip) ?? pressInline(el, style, inline, columns, key, tip, { ...(style.narration ? { bold: true } : {}), ...prose(style) }) ?? <Text key={key} bold={style.narration} {...prose(style)}>{renderInline(el, style, inline, key)}</Text>
+  const look = { ...(style.narration ? { bold: true } : {}), ...prose(style) }
+  return ruledParagraph(el, style, inline, columns, key, tip) ?? pressInline(el, style, inline, columns, key, tip, look) ?? cjkFlow(el, style, inline, columns, key, look) ?? renderProse(el, style, inline, key, look, (ns, k) => renderInline(el, style, ns, k)) ?? <Text key={key} bold={style.narration} {...prose(style)}>{renderInline(el, style, inline, key)}</Text>
 }
 
 const leadInline = (blocks: Block[]): Inline[] => {
@@ -1511,7 +1641,7 @@ const leftItem = (el: ElementTable, style: Style, depth: number, lead: string, c
   return (
     <Box key={k} flexDirection="row" paddingLeft={depth * 2} {...laidRow(style)}>
       {laidMarker(el, style, <Text color={color}>{lead}</Text>)}
-      {pressInline(el, style, inline, room, `${k}.i`, tip, look) ?? <Text {...look}>{renderInline(el, style, inline, k)}</Text>}
+      {pressInline(el, style, inline, room, `${k}.i`, tip, look) ?? cjkFlow(el, style, inline, room, `${k}.i`, look) ?? renderProse(el, style, inline, `${k}.i`, look, (ns, nk) => renderInline(el, style, ns, nk)) ?? <Text {...look}>{renderInline(el, style, inline, k)}</Text>}
     </Box>
   )
 }
@@ -2247,6 +2377,216 @@ export const renderToolText = (el: ElementTable, style: Style, tool: string, out
   )
 }
 
+type ParsedFile = { prefixed?: boolean; from?: string | null; to?: string | null; renamed?: [string, string]; hunks: { oldStart: number; newStart: number; lines: string[] }[] }
+
+export type DiffOutput = { head: string[]; edits: BashEdits }
+
+const HUNK_HEAD = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/
+const FILE_META = /^(index |(new|deleted) file mode 100644$|similarity index|dissimilarity index)/
+
+const decodeEscape = (raw: string, i: number): [string, number] | undefined => {
+  const next = raw[i]
+  if (next === '"' || next === '\\') return [next, i + 1]
+  if (!next || next < '0' || next > '3') return undefined
+  const oct = raw.slice(i, i + 3)
+  if (!/^[0-7]{3}$/.test(oct)) return undefined
+  const byte = Number.parseInt(oct, 8)
+  return byte < 0x20 || byte === 0x7f ? undefined : [`%${byte.toString(16).padStart(2, '0')}`, i + 3]
+}
+
+const decodePercent = (pct: string): string | undefined => {
+  try {
+    const out = decodeURIComponent(pct)
+    return out && out.replace(CONTROL, '') === out ? out : undefined
+  } catch {
+    return undefined
+  }
+}
+
+const decodeGitPath = (raw: string): string | undefined => {
+  if (!raw.startsWith('"')) return raw && raw.replace(CONTROL, '') === raw ? raw : undefined
+  if (!raw.endsWith('"') || raw.length < 2) return undefined
+  let pct = ''
+  for (let i = 1; i < raw.length - 1; ) {
+    const ch = raw[i]!
+    if (ch !== '\\') {
+      pct += ch === '%' ? '%25' : ch
+      i++
+      continue
+    }
+    const esc = decodeEscape(raw, i + 1)
+    if (!esc) return undefined
+    pct += esc[0]
+    i = esc[1]
+  }
+  return decodePercent(pct)
+}
+
+const splitGitSides = (rest: string): [string, string] | undefined => {
+  const q = /^"((?:[^"\\]|\\.)*)" (.+)$/.exec(rest)
+  if (q) return [`"${q[1]}"`, q[2]!]
+  if (rest.endsWith('"')) {
+    const mid = rest.indexOf(' "')
+    if (mid > 0) return [rest.slice(0, mid), rest.slice(mid + 1)]
+  }
+  const ab = /^(a\/.+) (b\/.+)$/.exec(rest)
+  if (ab) return [ab[1]!, ab[2]!]
+  if (rest.length % 2 === 1) {
+    const mid = (rest.length - 1) / 2
+    if (rest[mid] === ' ' && rest.slice(0, mid) === rest.slice(mid + 1)) return [rest.slice(0, mid), rest.slice(mid + 1)]
+  }
+  const plain = /^(\S+) (\S+)$/.exec(rest)
+  return plain ? [plain[1]!, plain[2]!] : undefined
+}
+
+const gitHeader = (line: string): { prefixed: boolean } | undefined => {
+  if (!line.startsWith('diff --git ')) return undefined
+  const sides = splitGitSides(line.slice(11))
+  if (!sides) return undefined
+  const [left, right] = [decodeGitPath(sides[0]), decodeGitPath(sides[1])]
+  if (!left || !right) return undefined
+  return { prefixed: left.startsWith('a/') && right.startsWith('b/') }
+}
+
+const sidePath = (line: string): string | null | undefined => {
+  const body = line.slice(4)
+  const raw = (body.startsWith('"') ? body.replace(/\t[^\t]*$/, '') : body.split('\t', 1)[0]!).trimEnd()
+  return raw === '/dev/null' ? null : decodeGitPath(raw)
+}
+
+const hunkLine = (hunk: ParsedFile['hunks'][number], line: string, left: number[]): boolean => {
+  const mark = line[0] ?? ' '
+  if (mark !== ' ' && mark !== '-' && mark !== '+' && mark !== '\\') return false
+  if (mark !== '+' && mark !== '\\') left[0]!--
+  if (mark !== '-' && mark !== '\\') left[1]!--
+  hunk.lines.push(line === '' ? ' ' : line)
+  return left[0]! >= 0 && left[1]! >= 0
+}
+
+const fileMeta = (file: ParsedFile, line: string): boolean => {
+  if (FILE_META.test(line)) return true
+  const rename = /^rename (from|to) (.+)$/.exec(line)
+  if (!rename) return false
+  const decoded = decodeGitPath(rename[2]!)
+  if (!decoded) return false
+  const [from, to] = file.renamed ?? ['', '']
+  file.renamed = rename[1] === 'from' ? [decoded, to] : [from, decoded]
+  return true
+}
+
+const fromLine = (files: ParsedFile[], file: ParsedFile | undefined, line: string): boolean => {
+  const from = sidePath(line)
+  if (from === undefined) return false
+  if (!file || file.hunks.length || file.from !== undefined) files.push({ hunks: [] })
+  files.at(-1)!.from = from
+  return true
+}
+
+const hunkHeaderLine = (file: ParsedFile, line: string, left: number[]): boolean => {
+  const hunk = HUNK_HEAD.exec(line)
+  if (!hunk) return false
+  file.hunks.push({ oldStart: Number(hunk[1]), newStart: Number(hunk[3]), lines: [] })
+  left[0] = hunk[2] === undefined ? 1 : Number(hunk[2])
+  left[1] = hunk[4] === undefined ? 1 : Number(hunk[4])
+  return true
+}
+
+const fileLine = (files: ParsedFile[], line: string, left: number[]): boolean => {
+  const file = files.at(-1)
+  if (line.startsWith('diff --git ')) {
+    const head = gitHeader(line)
+    return head ? files.push({ prefixed: head.prefixed, hunks: [] }) > 0 : false
+  }
+  if (line.startsWith('--- ')) return fromLine(files, file, line)
+  if (!file) return false
+  if (line.startsWith('+++ ')) return (file.to = sidePath(line)) !== undefined
+  if (hunkHeaderLine(file, line, left)) return true
+  if (line.startsWith('\\')) return (file.hunks.at(-1)?.lines.push(line) ?? 0) > 0
+  return line === '' || (file.hunks.length === 0 && fileMeta(file, line))
+}
+
+const parseDiff = (lines: string[]): { head: string[]; files: ParsedFile[] } | undefined => {
+  const head: string[] = []
+  const files: ParsedFile[] = []
+  const left = [0, 0]
+  for (const line of lines) {
+    if (left[0]! > 0 || left[1]! > 0) {
+      if (!hunkLine(files.at(-1)!.hunks.at(-1)!, line, left)) return undefined
+    } else if (!fileLine(files, line, left)) {
+      if (files.length || line.startsWith('diff --git ') || line.startsWith('--- ')) return undefined
+      head.push(line)
+    }
+  }
+  return left[0] || left[1] || files.length === 0 ? undefined : { head, files }
+}
+
+const sideName = (raw: string | null | undefined, prefixed: boolean, prefix: string): string | null | undefined =>
+  raw && prefixed && raw.startsWith(prefix) ? raw.slice(2) : raw
+
+const wholeSide = (kind: 'created' | 'deleted', path: string, rows: DiffLine[], mark: '+' | '-'): FileChange | undefined =>
+  rows.some(r => r.mark === '\\') ? undefined : { kind, path, lines: rows.filter(r => r.mark === mark).map(r => r.text) }
+
+const parsedChange = (file: ParsedFile): FileChange | undefined => {
+  const prefixed = file.prefixed ?? (Boolean(file.from?.startsWith('a/')) && Boolean(file.to?.startsWith('b/')))
+  const [from, to] = [sideName(file.from, prefixed, 'a/'), sideName(file.to, prefixed, 'b/')]
+  const path = to ?? from ?? file.renamed?.[1]
+  if (!path || (file.renamed && file.hunks.length > 0)) return undefined
+  if (file.hunks.length === 0) return file.renamed?.[0] && file.renamed[1] ? { kind: 'renamed', path: file.renamed[0], to: file.renamed[1] } : undefined
+  const rows = diffLines({ structuredPatch: file.hunks })
+  if (!rows) return undefined
+  if (from === null) return wholeSide('created', path, rows, '+')
+  if (to === null) return wholeSide('deleted', path, rows, '-')
+  return { kind: 'modified', path, rows }
+}
+
+const withoutEndBreaks = (text: string): string => {
+  let end = text.length
+  while (end > 0 && text[end - 1] === '\n') end--
+  return text.slice(0, end)
+}
+
+export const diffOutput = (text: string): DiffOutput | undefined => {
+  if (text.length > TINT_CHARS || hasAnsi(text)) return undefined
+  const parsed = parseDiff(withoutEndBreaks(text.replace(CONTROL, '')).replace(/^\n+/, '').split('\n'))
+  if (!parsed) return undefined
+  const files = parsed.files.map(parsedChange)
+  if (!files.every((f): f is FileChange => f !== undefined)) return undefined
+  return { head: parsed.head, edits: { files, more: 0, shared: false } }
+}
+
+const HEAD_LINES = 6
+const HEAD_OPEN = 200
+
+const DIFF_OUTPUT_NODES = 12000
+
+const inWorkspace = (path: string): boolean => !/^([/\\~]|[a-z]:)/i.test(path) && !path.split(/[/\\]/).includes('..')
+
+const fittedCards = (el: ElementTable, style: Style, files: FileChange[], fold: Fold, id: string, columns?: number): RenderElement[] => {
+  const budget = { left: DIFF_EXTRA }
+  const cards: RenderElement[] = []
+  let left = DIFF_OUTPUT_NODES
+  files.every((file, i) => {
+    const card = editCard(el, inWorkspace(file.path) ? style : { ...style, pathLinks: false }, file, fold, id, i, budget, columns)
+    left -= nodesIn(card)
+    return (left >= 0 || cards.length === 0) && cards.push(card) > 0
+  })
+  return [...cards, ...moreFiles(el, files.length - cards.length)]
+}
+
+export const renderDiffOutput = (el: ElementTable, style: Style, diff: DiffOutput, fold: Fold, id: string, columns?: number, open = false): RenderElement => {
+  const shown = diff.head.slice(0, open ? HEAD_OPEN : HEAD_LINES)
+  const hidden = diff.head.length - shown.length
+  const more = `… +${hidden} ${hidden === 1 ? 'line' : 'lines'}${open ? '' : ' (ctrl+o to expand)'}`
+  const label = (i: number) => (i ? '     ' : '  ⎿  ')
+  return (
+    <el.Box flexDirection="column">
+      {shown.map((text, i) => heldRow(el, style, `h${i}`, label(i), text, outputCell(el, { text, color: style.theme.codeText }, 'truncate-end')))}
+      {hidden > 0 ? heldRow(el, style, 'hmore', '     ', '', <el.Text dimColor>{more}</el.Text>) : null}
+      {diffRow(el, style, fittedCards(el, style, diff.edits.files, fold, id, columns), shown.length > 0)}
+    </el.Box>
+  )
+}
+
 const DIFF_LINES = 20
 const DIFF_MAX = 400
 const DIFF_EXTRA = 5000
@@ -2263,7 +2603,18 @@ export const tint = (base: string | undefined, color: string | undefined, share:
   return `#${b.map((v, i) => Math.round(v * (1 - share) + c[i]! * share).toString(16).padStart(2, '0')).join('')}`
 }
 
+const luminances = new Map<string, number>()
+
 const luminance = (hex: string): number => {
+  const known = luminances.get(hex)
+  if (known !== undefined) return known
+  if (luminances.size > 4096) luminances.clear()
+  const value = freshLuminance(hex)
+  luminances.set(hex, value)
+  return value
+}
+
+const freshLuminance = (hex: string): number => {
   const [r, g, b] = channels(hex).map(v => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4))
   return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
 }
@@ -2329,7 +2680,12 @@ const ownTint = (text: string, color: string, dark: boolean): string => {
   return fromOklch(Math.min(1, Math.max(0, lightness)), chroma, hue)
 }
 
-export const diffTint = (text: string | undefined, color: string | undefined, hued = true): string | undefined => {
+const diffTints = new Map<string, string | undefined>()
+
+export const diffTint = (text: string | undefined, color: string | undefined, hued = true): string | undefined =>
+  remember(diffTints, `${text}|${color}|${hued}`, () => freshDiffTint(text, color, hued))
+
+const freshDiffTint = (text: string | undefined, color: string | undefined, hued: boolean): string | undefined => {
   if (!text || !color || !HEX.test(text) || !HEX.test(color)) return undefined
   const dark = contrast(text, '#000000') >= contrast(text, '#ffffff')
   if (!hued) return ownTint(text, color, dark)
@@ -2353,10 +2709,12 @@ export const diffLines = (output: unknown): DiffLine[] | undefined => {
   const rows: DiffLine[] = []
   for (const [index, hunk] of (out.structuredPatch as { oldStart?: unknown; newStart?: unknown; lines?: unknown }[]).entries()) {
     if (typeof hunk?.oldStart !== 'number' || typeof hunk.newStart !== 'number' || !Array.isArray(hunk.lines)) return undefined
-    rows.push(...hunkRows(hunk.lines, hunk.oldStart, hunk.newStart, index))
+    for (const row of hunkRows(hunk.lines, hunk.oldStart, hunk.newStart, index)) rows.push(row)
   }
   return rows
 }
+
+const SAFE_DIFF = /^[ -~\t\n]*$/
 
 const hunkRows = (lines: unknown[], oldStart: number, newStart: number, hunk: number): DiffLine[] => {
   const rows: DiffLine[] = []
@@ -2370,7 +2728,8 @@ const hunkRows = (lines: unknown[], oldStart: number, newStart: number, hunk: nu
       if (mark === ' ') o++
       num = n++
     }
-    rows.push({ mark, num, text: l.slice(1).replace(CONTROL, ''), hunk })
+    const raw = l.slice(1)
+    rows.push({ mark, num, text: SAFE_DIFF.test(raw) ? raw : raw.replace(CONTROL, ''), hunk })
   }
   return rows
 }
@@ -2432,7 +2791,12 @@ const WORD_SHARE = 0.3
 
 const WORD_STEP = 0.06
 
-export const wordTint = (text: string | undefined, color: string | undefined, hued = true): string | undefined => {
+const wordTints = new Map<string, string | undefined>()
+
+export const wordTint = (text: string | undefined, color: string | undefined, hued = true): string | undefined =>
+  remember(wordTints, `${text}|${color}|${hued}`, () => freshWordTint(text, color, hued))
+
+const freshWordTint = (text: string | undefined, color: string | undefined, hued: boolean): string | undefined => {
   const row = diffTint(text, color, hued)
   if (!row || hued || !text || !color) return row && tint(row, color, WORD_SHARE)
   const [, chroma, hue] = oklch(color)
@@ -2442,15 +2806,142 @@ export const wordTint = (text: string | undefined, color: string | undefined, hu
   return deeper === row ? ownTint(text, tint(row, text, WORD_SHARE)!, dark) : deeper
 }
 
-const WORD = /\w+|\s+|[^\w\s]/g
 const WORD_CELLS = 40000
 const WORD_CHANGE = 0.5
 
-const solid = (unit: string): boolean => /\S/.test(unit)
+const SPACE = 2
 
-const unitsOf = (segs: Segment[]): string[] => segs.flatMap(s => s.text.match(WORD) ?? [])
+const KIND = Uint8Array.from({ length: 128 }, (_, code) => (/\w/.test(String.fromCharCode(code)) ? 1 : /\s/.test(String.fromCharCode(code)) ? SPACE : 0))
 
-const keptUnits = (a: string[], b: string[]): [boolean[], boolean[]] => {
+const kindAt = (text: string, at: number): number => {
+  const code = text.charCodeAt(at)
+  return code < 128 ? KIND[code]! : /\s/.test(text[at]!) ? SPACE : 0
+}
+
+const solid = (unit: string): boolean => kindAt(unit, 0) !== SPACE
+
+type Span = [number, number]
+
+type WordLine = { text: string; cut: Uint8Array | null; join: Uint8Array | null }
+
+const cutAtPos = (cut: Uint8Array | null, at: number): number => (cut ? cut[at]! : at === 0 ? 1 : 0)
+
+const clusterEnd = (join: Uint8Array | null, at: number, limit: number): number => {
+  let end = at + 1
+  if (join) while (end < limit && join[end]) end++
+  return end
+}
+
+const clusterStart = (join: Uint8Array | null, at: number): number => {
+  while (at > 0 && join?.[at]) at--
+  return at
+}
+
+const wordLine = (segs: Segment[], knownText?: string): WordLine => {
+  const text = knownText ?? segs.map(s => s.text).join('')
+  const join = graphemeJoins(text)
+  if (segs.length <= 1) return { text, cut: null, join }
+  let cut: Uint8Array | null = null
+  let at = 0
+  for (const s of segs) {
+    if (at > 0 && splits(text, at, join)) {
+      if (!cut) cut = new Uint8Array(text.length + 1)
+      cut[at] = 1
+    }
+    at += s.text.length
+  }
+  return { text, cut, join }
+}
+
+const unitEnd = ({ text, cut, join }: WordLine, at: number, limit: number): number => {
+  const kind = kindAt(text, clusterStart(join, at))
+  let end = clusterEnd(join, at, limit)
+  if (kind) while (end < limit && !(cut && cut[end]) && kindAt(text, end) === kind) end = clusterEnd(join, end, limit)
+  return end
+}
+
+const unitStart = ({ text, cut, join }: WordLine, end: number): number => {
+  let at = clusterStart(join, end - 1)
+  const kind = kindAt(text, at)
+  if (kind) {
+    while (at > 0 && !(cut && cut[at])) {
+      const prev = clusterStart(join, at - 1)
+      if (kindAt(text, prev) !== kind) break
+      at = prev
+    }
+  }
+  return at
+}
+
+const splits = (text: string, at: number, join: Uint8Array | null): boolean =>
+  at > 0 && !(join && join[at]) && kindAt(text, at) !== 0 && kindAt(text, at) === kindAt(text, clusterStart(join, at - 1))
+
+const sameCut = (a: WordLine, b: WordLine, at: number, to: number): boolean => cutAtPos(a.cut, at) === cutAtPos(b.cut, to) || !splits(a.text, at, a.join)
+
+const CHUNK = 256
+
+const fastHead = (a: string, b: string, limit: number): number => {
+  let same = 0
+  while (same + CHUNK <= limit && a.slice(same, same + CHUNK) === b.slice(same, same + CHUNK)) same += CHUNK
+  while (same < limit && a.charCodeAt(same) === b.charCodeAt(same)) same++
+  return same
+}
+
+const fastTail = (a: string, b: string, limit: number): number => {
+  const [sizeA, sizeB] = [a.length, b.length]
+  let same = 0
+  while (same + CHUNK <= limit && a.slice(sizeA - same - CHUNK, sizeA - same) === b.slice(sizeB - same - CHUNK, sizeB - same)) same += CHUNK
+  while (same < limit && a.charCodeAt(sizeA - same - 1) === b.charCodeAt(sizeB - same - 1)) same++
+  return same
+}
+
+const cutHead = (a: WordLine, b: WordLine, limit: number): number => {
+  let same = 0
+  while (same < limit && a.text.charCodeAt(same) === b.text.charCodeAt(same) && sameCut(a, b, same, same)) same++
+  return same
+}
+
+const cutTail = (a: WordLine, b: WordLine, limit: number): number => {
+  const [sizeA, sizeB] = [a.text.length, b.text.length]
+  let same = 0
+  while (same < limit && a.text.charCodeAt(sizeA - same - 1) === b.text.charCodeAt(sizeB - same - 1) && (same === 0 || sameCut(a, b, sizeA - same, sizeB - same))) same++
+  return same
+}
+
+const sharedHead = (a: WordLine, b: WordLine): number => {
+  const limit = Math.min(a.text.length, b.text.length)
+  const same = !a.cut && !b.cut ? fastHead(a.text, b.text, limit) : cutHead(a, b, limit)
+  if (same === 0) return 0
+  const start = unitStart(a, same)
+  return unitEnd(a, start, a.text.length) === same && unitEnd(b, start, b.text.length) === same ? same : start
+}
+
+const sharedTail = (a: WordLine, b: WordLine, head: number): number => {
+  const [sizeA, sizeB] = [a.text.length, b.text.length]
+  const limit = Math.min(sizeA, sizeB) - head
+  const same = !a.cut && !b.cut ? fastTail(a.text, b.text, limit) : cutTail(a, b, limit)
+  if (same === 0) return 0
+  const end = unitEnd(a, sizeA - same, sizeA)
+  return unitStart(a, end) === sizeA - same && unitStart(b, end - sizeA + sizeB) === sizeB - same ? same : sizeA - end
+}
+
+const unitsIn = (line: WordLine, from: number, to: number): string[] => {
+  const units: string[] = []
+  for (let at = from; at < to; ) {
+    const end = unitEnd(line, at, to)
+    units.push(line.text.slice(at, end))
+    at = end
+  }
+  return units
+}
+
+const hasInk = (text: string, need: number): number => {
+  let left = need
+  for (let at = 0; at < text.length && left > 0; at++) if (kindAt(text, at) !== SPACE) left--
+  return left
+}
+
+const keptMiddle = (a: string[], b: string[]): [boolean[], boolean[]] => {
   const width = b.length + 1
   const lcs = new Uint16Array((a.length + 1) * width)
   for (let i = a.length - 1; i >= 0; i--) {
@@ -2470,18 +2961,46 @@ const changedUnits = (units: string[], kept: boolean[]): boolean[] => {
   return units.map((_, i) => changed[i]! || (!kept[i] && changed[i - 1] === true && changed[i + 1] === true))
 }
 
-const weight = (units: string[], flags?: boolean[]): number => units.reduce((n, u, i) => (solid(u) && (!flags || flags[i]) ? n + u.length : n), 0)
+const weight = (units: string[], flags: boolean[]): number => units.reduce((n, u, i) => (flags[i] && solid(u) ? n + u.length : n), 0)
 
-const wordDiffs = new Map<string, [boolean[], boolean[]] | null>()
-
-const wordDiff = (a: string[], b: string[]): [boolean[], boolean[]] | null => {
-  if (a.length * b.length > WORD_CELLS) return null
-  return remember(wordDiffs, `${a.join('\u0001')}\n${b.join('\u0001')}`, () => {
-    const kept = keptUnits(a, b)
-    const flags: [boolean[], boolean[]] = [changedUnits(a, kept[0]), changedUnits(b, kept[1])]
-    const changed = weight(a, flags[0]) + weight(b, flags[1])
-    return changed === 0 || changed > (weight(a) + weight(b)) * WORD_CHANGE ? null : flags
+const spansOf = (units: string[], flags: boolean[], from: number): Span[] => {
+  const spans: Span[] = []
+  let at = from
+  units.forEach((unit, i) => {
+    const last = spans[spans.length - 1]
+    if (flags[i] && last?.[1] === at) last[1] = at + unit.length
+    else if (flags[i]) spans.push([at, at + unit.length])
+    at += unit.length
   })
+  return spans
+}
+
+const freshWordDiff = (a: WordLine, b: WordLine): [Span[], Span[]] | null => {
+  const head = sharedHead(a, b)
+  const tail = sharedTail(a, b, head)
+  const [midA, midB] = [unitsIn(a, head, a.text.length - tail), unitsIn(b, head, b.text.length - tail)]
+  if (midA.length * midB.length > WORD_CELLS) return null
+  const kept = keptMiddle(midA, midB)
+  const flags = [changedUnits(midA, kept[0]), changedUnits(midB, kept[1])] as const
+  const changed = weight(midA, flags[0]) + weight(midB, flags[1])
+  return changed === 0 || hasInk(b.text, hasInk(a.text, changed / WORD_CHANGE)) > 0 ? null : [spansOf(midA, flags[0], head), spansOf(midB, flags[1], head)]
+}
+
+const wordDiffs = new Map<string, [Span[], Span[]] | null>()
+const segWordDiffs = new WeakMap<Segment[], Map<string, [Span[], Span[]] | null>>()
+const ROW_PAIRS = 4
+
+const wordDiff = (a: Segment[], b: Segment[], textA?: string, textB?: string): [Span[], Span[]] | null => {
+  if (a.length <= 1) {
+    const keyA = textA ?? (a[0]?.text ?? '')
+    let byA = segWordDiffs.get(b)
+    if (!byA) {
+      byA = new Map()
+      segWordDiffs.set(b, byA)
+    }
+    return remember(byA, keyA, () => freshWordDiff(wordLine(a, keyA), wordLine(b, textB)), ROW_PAIRS)
+  }
+  return remember(wordDiffs, `${a.map(s => s.text).join('\u0001')}\n${b.map(s => s.text).join('\u0001')}`, () => freshWordDiff(wordLine(a, textA), wordLine(b, textB)))
 }
 
 const runOf = (rows: DiffLine[], from: number, mark: '+' | '-', hunk: number): [number[], number] => {
@@ -2491,8 +3010,10 @@ const runOf = (rows: DiffLine[], from: number, mark: '+' | '-', hunk: number): [
   return [at, end]
 }
 
-const wordFlags = (rows: DiffLine[], segments: Segment[][]): (boolean[] | null)[] => {
-  const flags: (boolean[] | null)[] = rows.map(() => null)
+const drawnAsWritten = (style: Style, rows: DiffLine[]): boolean => !style.reorder && rows.every(r => r.text.indexOf('\n') === -1)
+
+const wordFlags = (rows: DiffLine[], segments: Segment[][], exact: boolean): (Span[] | null)[] => {
+  const flags: (Span[] | null)[] = rows.map(() => null)
   for (let i = 0; i < rows.length; ) {
     if (rows[i]!.mark !== '-') {
       i++
@@ -2501,33 +3022,61 @@ const wordFlags = (rows: DiffLine[], segments: Segment[][]): (boolean[] | null)[
     const [removed, mid] = runOf(rows, i, '-', rows[i]!.hunk)
     const [added, end] = runOf(rows, mid, '+', rows[i]!.hunk)
     for (let k = 0; k < Math.min(removed.length, added.length); k++) {
-      const diff = wordDiff(unitsOf(segments[removed[k]!]!), unitsOf(segments[added[k]!]!))
-      if (diff) [flags[removed[k]!], flags[added[k]!]] = diff
+      const ra = removed[k]!
+      const rb = added[k]!
+      const diff = exact ? wordDiff(segments[ra]!, segments[rb]!, rows[ra]!.text, rows[rb]!.text) : wordDiff(segments[ra]!, segments[rb]!)
+      if (diff) [flags[ra], flags[rb]] = diff
     }
     i = Math.max(end, i + 1)
   }
   return flags
 }
 
-type Piece = Segment & { word: boolean }
+type Piece = Segment & { word?: boolean }
 
 const merged = (pieces: Piece[]): Piece[] =>
   pieces.reduce<Piece[]>((acc, p) => {
     const last = acc[acc.length - 1]
-    if (last && last.color === p.color && last.italic === p.italic && last.word === p.word) acc[acc.length - 1] = { ...last, text: last.text + p.text }
+    if (last && last.color === p.color && last.italic === p.italic && Boolean(last.word) === Boolean(p.word)) acc[acc.length - 1] = { ...last, text: last.text + p.text }
     else acc.push(p)
     return acc
   }, [])
 
-const wordPieces = (segs: Segment[], flags: boolean[] | null): Piece[] => {
-  let u = 0
-  return merged(segs.flatMap(s => (flags ? (s.text.match(WORD) ?? []).map(text => ({ ...s, text, word: flags[u++]! })) : [{ ...s, word: false }])))
+const addPiece = (out: Piece[], seg: Segment, text: string, word: boolean): void => {
+  const last = out[out.length - 1]
+  if (last && last.color === seg.color && last.italic === seg.italic && Boolean(last.word) === word) out[out.length - 1] = { ...last, text: last.text + text }
+  else out.push(word ? { ...seg, text, word } : text === seg.text ? seg : { ...seg, text, word })
+}
+
+const wordPieces = (segs: Segment[], spans: Span[] | null, alreadyMerged = false): Piece[] => {
+  if (!spans) return alreadyMerged ? segs : merged(segs.map(s => ({ ...s, word: false })))
+  const edges = spans.flat()
+  const out: Piece[] = []
+  let [base, k] = [0, 0]
+  for (const s of segs) {
+    const len = s.text.length
+    while (edges[k]! <= base) k++
+    const edge = edges[k] ?? Infinity
+    if (base + len <= edge) {
+      addPiece(out, s, s.text, k % 2 === 1)
+      base += len
+      continue
+    }
+    for (let at = 0; at < len; ) {
+      while (edges[k]! <= base + at) k++
+      const to = Math.min(len, (edges[k] ?? Infinity) - base)
+      addPiece(out, s, s.text.slice(at, to), k % 2 === 1)
+      at = to
+    }
+    base += len
+  }
+  return out
 }
 
 const TAB = 8
 
-const tabbed = (pieces: Piece[]): Piece[] => {
-  if (!pieces.some(p => p.text.includes('\t'))) return pieces
+const tabbed = (pieces: Piece[], knownText?: string): Piece[] => {
+  if (knownText !== undefined ? knownText.indexOf('\t') === -1 : !pieces.some(p => p.text.includes('\t'))) return pieces
   let col = 0
   return pieces.map(p => {
     let text = ''
@@ -2542,10 +3091,43 @@ const tabbed = (pieces: Piece[]): Piece[] => {
 
 const cutAt = (blank: boolean, space: number, from: number, at: number): number => (blank || space <= from ? at : space)
 
+const firstInk = (text: string, from: number, to: number): number => {
+  let i = from
+  while (i < to && text.charCodeAt(i) === 32) i++
+  return i
+}
+
+const lastSpaceAfter = (text: string, after: number, before: number): number => {
+  for (let i = before - 1; i > after; i--) if (text.charCodeAt(i) === 32) return i
+  return -1
+}
+
+const plainStarts = (text: string, room: number): number[] => {
+  const starts = [0]
+  const len = text.length
+  if (text.indexOf(' ') === -1) {
+    for (let from = room; from < len; from += room) starts.push(from)
+    return starts
+  }
+  let from = 0
+  while (from + room < len) {
+    const at = from + room
+    if (text.charCodeAt(at) === 32) {
+      from = at
+    } else {
+      const ink = firstInk(text, from, at)
+      const sp = ink < at ? lastSpaceAfter(text, ink, at) : -1
+      from = sp > ink ? sp + 1 : at
+    }
+    starts.push(from)
+  }
+  return starts
+}
+
 const rowStarts = (text: string, room: number): number[] => {
   const starts = [0]
   let [used, at, space, seen] = [0, 0, -1, false]
-  for (const g of /^[ -~]*$/.test(text) ? text : graphemes(text)) {
+  for (const g of graphemes(text)) {
     const step = width(g)
     const from = starts[starts.length - 1]!
     const blank = /\s/.test(g)
@@ -2568,22 +3150,34 @@ const splitRows = <P extends Piece>(pieces: P[], starts: number[]): P[][] => {
   const rows: P[][] = starts.map(() => [])
   let [at, r] = [0, 0]
   for (const p of pieces) {
-    for (let from = 0; from < p.text.length; ) {
+    const len = p.text.length
+    while (r + 1 < starts.length && starts[r + 1]! <= at) r++
+    const next = starts[r + 1] ?? Infinity
+    if (at + len <= next) {
+      rows[r]!.push(p)
+      at += len
+      continue
+    }
+    for (let from = 0; from < len; ) {
       while (r + 1 < starts.length && starts[r + 1]! <= at + from) r++
-      const end = Math.min(p.text.length, (starts[r + 1] ?? Infinity) - at)
+      const end = Math.min(len, (starts[r + 1] ?? Infinity) - at)
       rows[r]!.push({ ...p, text: p.text.slice(from, end) })
       from = end
     }
-    at += p.text.length
+    at += len
   }
   return rows
 }
 
 const DIFF_ROOM = 8
 
-const visualRows = <P extends Piece>(pieces: P[], room: number | undefined): P[][] => {
-  const text = pieces.map(p => p.text).join('')
-  return room === undefined || room < DIFF_ROOM || width(text) <= room ? [pieces] : splitRows(pieces, rowStarts(text, room))
+const ASCII_PRINT = /^[ -~]*$/
+
+const visualRows = <P extends Piece>(pieces: P[], room: number | undefined, knownText?: string): P[][] => {
+  if (room === undefined || room < DIFF_ROOM) return [pieces]
+  const text = knownText ?? pieces.map(p => p.text).join('')
+  if (ASCII_PRINT.test(text)) return text.length <= room ? [pieces] : splitRows(pieces, plainStarts(text, room))
+  return width(text) <= room ? [pieces] : splitRows(pieces, rowStarts(text, room))
 }
 
 const lift = (color: string | undefined, band: string | undefined) => {
@@ -2591,14 +3185,21 @@ const lift = (color: string | undefined, band: string | undefined) => {
   return lifted && lifted !== color ? { hover: { color: lifted } } : {}
 }
 
+const drawPiece = (Text: ElementTable['Text'], p: Piece, fallback: string | undefined, bg: string | undefined, word: string | undefined, key: string, band: string | undefined): RenderNode => {
+  const lit = p.word && word !== undefined
+  if (!lit && !p.color && !p.italic) return p.text
+  const on = lit ? word : bg
+  const color = on ? onTint(p.color ?? fallback, on) : p.color
+  if (lit) return <Text key={key} color={color} italic={p.italic} backgroundColor={word}>{p.text}</Text>
+  return band ? <Text key={key} color={color} italic={p.italic} {...lift(p.color, band)}>{p.text}</Text> : <Text key={key} color={color} italic={p.italic}>{p.text}</Text>
+}
+
 const drawCode = ({ Text }: ElementTable, style: Style, pieces: Piece[], bg: string | undefined, word: string | undefined, key: string, band?: string): RenderNode[] | string => {
   if (!pieces.length) return ' '
-  return pieces.map((p, j) => {
-    const lit = p.word && word !== undefined
-    if (!lit && !p.color && !p.italic) return p.text
-    const on = lit ? word : bg
-    return <Text key={`${key}.${j}`} color={on ? onTint(p.color ?? style.theme.codeText, on) : p.color} italic={p.italic} {...(lit ? { backgroundColor: word } : lift(p.color, band))}>{p.text}</Text>
-  })
+  const out: RenderNode[] = new Array(pieces.length)
+  const fallback = style.theme.codeText
+  for (let j = 0; j < pieces.length; j++) out[j] = drawPiece(Text, pieces[j]!, fallback, bg, word, `${key}.${j}`, band)
+  return out
 }
 
 type Budget = { left: number }
@@ -2665,9 +3266,11 @@ const numberOf = (paint: DiffPaint, r: DiffLine, k: number): string => `${k || r
 
 const lineRows = (el: ElementTable, style: Style, paint: DiffPaint, r: DiffLine, i: number, parts: Piece[][]): RenderElement[] => {
   const bg = paint.tints[r.mark]
+  const code = style.theme.codeText
+  const codeColor = bg ? onTint(code, bg) : code
   return parts.map((part, k) => (
-    <el.Box key={k ? `d${i}.${k}` : `d${i}`} flexDirection="row" {...(bg ? { backgroundColor: bg } : {})}>
-      {lineText(el, style, paint, r, `d${i}.${k}`, k, part, 0, false)}
+    <el.Box key={k ? `d${i}.${k}` : `d${i}`} flexDirection="row" {...(bg ? { backgroundColor: bg } : NO_BG)}>
+      {lineText(el, style, paint, r, `d${i}.${k}`, k, part, 0, false, codeColor)}
     </el.Box>
   ))
 }
@@ -2676,15 +3279,34 @@ type ShapedLine = { r: DiffLine; i: number; parts: Piece[][]; gap: boolean }
 
 type DiffShape = { paint: DiffPaint; room: number | undefined; lines: ShapedLine[] }
 
-const diffShape = (style: Style, shown: DiffLine[], path: string | undefined, columns: number | undefined): DiffShape => {
+const minLineCost = (segs: Segment[], bar: boolean, note: boolean, row: number): number => {
+  let cost = 0
+  for (const s of segs) cost += s.color || s.italic ? 2 : 1
+  return (bar ? 8 : 6) + row + Math.max(1, cost) - (note ? 0 : bar ? 9 : 7)
+}
+
+const shapedLine = (style: Style, paint: DiffPaint, room: number | undefined, r: DiffLine, i: number, segs: Segment[], spans: Span[] | null, hasGap: boolean, budget: Budget, row: number, exact: boolean): ShapedLine => {
+  const gap = hasGap && spend(budget, 2)
+  const bar = paint.look === 'bar'
+  const note = r.mark === '\\'
+  if (!style.reorder && minLineCost(segs, bar, note, row) > budget.left) return { r, i, gap, parts: note ? [] : plainParts(r.text) }
+  const pieces = tabbed(wordPieces(segs, spans, !style.reorder), exact ? r.text : undefined)
+  const known = exact && r.text.indexOf('\t') === -1 ? r.text : undefined
+  const parts = visualRows(pieces, room, known)
+  if (spend(budget, lineCost(parts, bar, note, row))) return { r, i, gap, parts }
+  return { r, i, gap, parts: note ? [] : plainParts(r.text) }
+}
+
+const diffShape = (style: Style, shown: DiffLine[], path: string | undefined, columns: number | undefined, budget: Budget, row: number): DiffShape => {
   const paint = diffPaint(style, String(Math.max(0, ...shown.map(r => r.num))).length)
   const segments = diffSegments(style, shown, path)
-  const flags = wordFlags(shown, segments)
+  const exact = drawnAsWritten(style, shown)
+  const flags = wordFlags(shown, segments, exact)
   const room = codeRoom(paint, columns)
   return {
     paint,
     room,
-    lines: shown.map((r, i) => ({ r, i, parts: visualRows(tabbed(wordPieces(segments[i]!, flags[i] ?? null)), room), gap: i > 0 && r.hunk !== shown[i - 1]!.hunk })),
+    lines: shown.map((r, i) => shapedLine(style, paint, room, r, i, segments[i]!, flags[i] ?? null, i > 0 && r.hunk !== shown[i - 1]!.hunk, budget, row, exact)),
   }
 }
 
@@ -2692,34 +3314,29 @@ const gapRow = (el: ElementTable, paint: DiffPaint, key: string): RenderElement 
 
 const TEXT_ROW = 2
 
-const afforded = (line: ShapedLine, paint: DiffPaint, budget: Budget, row: number): ShapedLine => {
-  const gap = line.gap && spend(budget, 2)
-  if (spend(budget, lineCost(line.parts, paint.look === 'bar', line.r.mark === '\\', row))) return { ...line, gap }
-  return { ...line, gap, parts: line.r.mark === '\\' ? [] : plainParts(line.r.text) }
-}
-
 const diffBody = (el: ElementTable, style: Style, shown: DiffLine[], path: string | undefined, columns: number | undefined, budget: Budget): RenderElement[] => {
-  const { paint, lines } = diffShape(style, shown, path, columns)
-  return lines.map(line => afforded(line, paint, budget, 0)).flatMap(({ r, i, parts, gap }) => [...(gap ? [gapRow(el, paint, `gap${i}`)] : []), ...lineRows(el, style, paint, r, i, parts)])
+  const { paint, lines } = diffShape(style, shown, path, columns, budget, 0)
+  return lines.flatMap(({ r, i, parts, gap }) => [...(gap ? [gapRow(el, paint, `gap${i}`)] : []), ...lineRows(el, style, paint, r, i, parts)])
 }
 
-const lineText = (el: ElementTable, style: Style, paint: DiffPaint, r: DiffLine, key: string, k: number, part: Piece[], pad: number, fill = true): RenderNode[] => {
+const NO_BG = {}
+
+const lineText = (el: ElementTable, style: Style, paint: DiffPaint, r: DiffLine, key: string, k: number, part: Piece[], pad: number, fill = true, knownCode?: string): RenderNode[] => {
   const { Text } = el
   const bg = paint.tints[r.mark]
-  const on = bg && fill ? { backgroundColor: bg } : {}
-  const code = style.theme.codeText
+  const on = bg && fill ? { backgroundColor: bg } : NO_BG
+  const code = knownCode ?? (bg ? onTint(style.theme.codeText, bg) : style.theme.codeText)
   return [
     ...(paint.look === 'bar' ? [<Text key={`${key}.b`} color={paint.marks[r.mark]} {...on}>{barOf(r.mark)}</Text>] : []),
     <Text key={`${key}.n`} dimColor {...on}>{heldLabel(style, numberOf(paint, r, k), r.text)}</Text>,
     <Text key={`${key}.m`} color={paint.marks[r.mark]} dimColor={r.mark === ' '} {...on}>{markOf(r.mark)}</Text>,
-    <Text key={`${key}.c`} color={bg ? onTint(code, bg) : code} {...on}>{drawCode(el, style, part, bg, paint.words[r.mark], key)}</Text>,
+    <Text key={`${key}.c`} color={code} {...on}>{drawCode(el, style, part, bg, paint.words[r.mark], key)}</Text>,
     ...(bg && pad > 0 ? [<Text key={`${key}.p`} {...on}>{' '.repeat(pad)}</Text>] : []),
   ]
 }
 
 const diffText = (el: ElementTable, style: Style, shown: DiffLine[], path: string | undefined, columns: number | undefined, budget: Budget): RenderElement => {
-  const { paint, room, lines } = diffShape(style, shown, path, columns)
-  const kept = lines.map(line => afforded(line, paint, budget, TEXT_ROW))
+  const { paint, room, lines: kept } = diffShape(style, shown, path, columns, budget, TEXT_ROW)
   const lead = (paint.look === 'bar' ? 2 : 0) + paint.gutter + 3
   const used = (part: Piece[]) => lead + (part.length ? width(part.map(p => p.text).join('')) : 1)
   const fits = room !== undefined && room >= DIFF_ROOM
@@ -3007,15 +3624,18 @@ const otherFiles = (el: ElementTable, style: Style, edits: BashEdits): RenderEle
   ]
 }
 
+const editCard = (el: ElementTable, style: Style, file: FileChange, fold: Fold, id: string, i: number, budget: Budget, columns: number | undefined): RenderElement =>
+  file.kind === 'modified' ? diffBox(el, style, file.rows, fold, `${id}:${i}`, String(i), file.path, budget, columns, shortPath(style, file.path))
+  : file.kind === 'renamed' ? renamedLine(el, style, file.path, file.to, String(i))
+  : wholeFileCard(el, style, file, fold, `${id}:${i}`, String(i), budget, columns)
+
+const moreFiles = (el: ElementTable, more: number): RenderElement[] => (more ? [<el.Text key="more" dimColor>{`… +${more} more ${more === 1 ? 'file' : 'files'}`}</el.Text>] : [])
+
 export const renderBashEdits = (el: ElementTable, style: Style, edits: BashEdits, fold: Fold, id: string, below = false, notes: readonly string[] = [], columns?: number): RenderElement => {
   if (style.shellEdits === 'list') return diffRow(el, style, [...edits.files.map((file, i) => listedFile(el, style, file, String(i))), ...otherFiles(el, style, edits), ...editNoteLines(el, notes)], below)
   const budget = { left: DIFF_EXTRA }
-  const cards = edits.files.map((file, i) =>
-    file.kind === 'modified' ? diffBox(el, style, file.rows, fold, `${id}:${i}`, String(i), file.path, budget, columns, shortPath(style, file.path))
-    : file.kind === 'renamed' ? renamedLine(el, style, file.path, file.to, String(i))
-    : wholeFileCard(el, style, file, fold, `${id}:${i}`, String(i), budget, columns))
-  const more = edits.more ? [<el.Text key="more" dimColor>{`… +${edits.more} more ${edits.more === 1 ? 'file' : 'files'}`}</el.Text>] : []
-  return diffRow(el, style, [...cards, ...more, ...editNoteLines(el, notes)], below)
+  const cards = edits.files.map((file, i) => editCard(el, style, file, fold, id, i, budget, columns))
+  return diffRow(el, style, [...cards, ...moreFiles(el, edits.more), ...editNoteLines(el, notes)], below)
 }
 
 const editNoteLines = (el: ElementTable, notes: readonly string[]): RenderElement[] => notes.map((note, i) => <el.Text key={`note${i}`} dimColor>{`(${note})`}</el.Text>)
@@ -3831,7 +4451,10 @@ const CHAT_SHARE = 0.75
 
 const headDot = (style: Pick<Style, 'smallDot'>): string => (style.smallDot ? '●' : '⬤')
 
-const youHead = (style: Style): string => style.bubbleLabels === 'small' ? 'You ● ' : `You  ${headDot(style)} `
+const youHead = (style: Style): string => {
+  if (style.promptAlign === 'left') return style.bubbleLabels === 'small' ? '● You' : `${headDot(style)}  You`
+  return style.bubbleLabels === 'small' ? 'You ● ' : `You  ${headDot(style)} `
+}
 
 const claudeHead = (style: Style): string => style.bubbleLabels === 'small' ? '● Claude' : `${headDot(style)}  Claude`
 
@@ -3869,7 +4492,7 @@ const promptInk = (style: Style): string | undefined => {
 // local: `framed` è lo stile locale (riquadro a tutta larghezza con Clawd), non la bubble senza fill di upstream (#404)
 const isChatPrompt = (style: Style): boolean => style.promptStyle === 'bubble'
 
-const promptRoom = (style: Style, columns: number): number => (isChatPrompt(style) ? Math.floor(columns * CHAT_SHARE) : columns)
+const promptRoom = (style: Style, columns: number): number => (isChatPrompt(style) && style.promptWidth !== 'full' ? Math.floor(columns * CHAT_SHARE) : columns)
 
 const chatWidth = (lines: readonly string[], room: number, stamp: number, pasted: boolean): number =>
   pasted ? room : Math.min(room, Math.max(...lines.map(width)) + stamp + 4)
@@ -3883,13 +4506,15 @@ const chatRoom = (style: Style, size: number | '100%') => (hugsText(style, size)
 
 const chatPrompt = (el: ElementTable, style: Style, content: RenderElement, size: number | '100%'): RenderElement => {
   const color = youColor(style.theme)
+  const width = style.promptWidth === 'full' ? '100%' : size
+  const side = style.promptAlign === 'left' ? ('flex-start' as const) : ('flex-end' as const)
   const bubble = (
-    <el.Box borderStyle="round" borderColor={color} {...(style.promptStyle === 'bubble' ? { backgroundColor: promptFill(style.theme, style.background, color) } : {})} paddingX={1} {...chatRoom(style, size)}>{content}</el.Box>
+    <el.Box borderStyle="round" borderColor={color} {...(style.promptStyle === 'bubble' ? { backgroundColor: promptFill(style.theme, style.background, color) } : {})} paddingX={1} {...chatRoom(style, width)}>{content}</el.Box>
   )
   return (
-    <el.Box flexDirection="column" width="100%" {...(size === '100%' ? {} : { alignItems: 'flex-end' as const })}>
+    <el.Box flexDirection="column" width="100%" {...(size === '100%' ? {} : { alignItems: side })}>
       {style.bubbleLabels === 'off' ? null : <el.Text color={color} bold>{youHead(style)}</el.Text>}
-      {hugsText(style, size) ? <el.Box flexDirection="row" justifyContent="flex-end" width={`${Math.round(CHAT_SHARE * 100)}%`}>{bubble}</el.Box> : bubble}
+      {hugsText(style, width) ? <el.Box flexDirection="row" justifyContent={side} width={`${Math.round(CHAT_SHARE * 100)}%`}>{bubble}</el.Box> : bubble}
     </el.Box>
   )
 }
@@ -4035,4 +4660,4 @@ export const renderReply = (el: ElementTable, style: Style, drawn: RenderElement
 // local: diffLayout. Le funzioni dei diff che hooks/diffsplit.tsx riusa per i blocchi ```diff
 // affiancati; un solo blocco in fondo al file, così i merge con upstream non toccano il resto.
 export type { DiffLine, DiffPaint, Piece }
-export const splitDiffKit = { DIFF_EXTRA, DIFF_MAX, diffPaint, diffSegments, lineCost, lineText, markColors, plainParts, spend, tabbed, visualRows, wordFlags, wordPieces }
+export const splitDiffKit = { DIFF_EXTRA, DIFF_MAX, diffPaint, diffSegments, drawnAsWritten, lineCost, lineText, markColors, plainParts, spend, tabbed, visualRows, wordFlags, wordPieces }
