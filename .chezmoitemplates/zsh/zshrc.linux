@@ -458,16 +458,20 @@ lnav()  { _lnav_run command "$@" }
 slnav() { _lnav_run sudo "$@" }  # log leggibili solo da root (caddy, fail2ban)
 
 # exit nell'ultimo pannello di una sessione Zellij: la sessione si chiude e il client uscirebbe da Zellij.
-# Prima di uscire il client passa alla sessione precedente (toggle-session; senza altre sessioni fa detach).
+# Prima di uscire il client passa alla sessione precedente (toggle-session; senza altre sessioni fa detach),
+# poi la sessione va chiusa a mano: senza client collegati Zellij non chiude la tab rimasta senza pannelli
+# (lo fa solo il render per i client) e la sessione resterebbe viva e vuota.
 # zshexit non parte con SIGHUP, quindi Ctrl+q e kill-session restano invariati
 if [[ -n $ZELLIJ ]]; then
   _zj_exit_keep_client() {
     [[ $(</proc/$PPID/comm) == zellij ]] || return 0   # solo la shell del pannello, non una zsh annidata
     local -a panes clients
     panes=(${(M)${(f)"$(zellij action list-panes 2>/dev/null)"}:#terminal_*})
-    (( $#panes == 1 )) || return 0
+    # l'unico pannello rimasto deve essere questo: con un nome di sessione vecchio non tocca un'altra sessione
+    (( $#panes == 1 )) && [[ ${panes[1]%% *} == terminal_$ZELLIJ_PANE_ID ]] || return 0
     clients=(${${(f)"$(zellij action list-clients 2>/dev/null)"}[2,-1]})
     (( $#clients )) && zellij action toggle-session 2>/dev/null
+    zellij kill-session "$ZELLIJ_SESSION_NAME" >/dev/null 2>&1
     return 0
   }
   autoload -Uz add-zsh-hook
