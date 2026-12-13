@@ -267,10 +267,14 @@ alias kitty="kitty --single-instance "
 # vuoto. Prima di termway lo riporta al default del terminale (OSC 110/111).
 # Zellij non inoltra il mouse a pixel (DECSET 1016) che termway attiva vedendo TERM=xterm-kitty:
 # i clic arrivano in celle, termway li legge come pixel e finiscono nell'angolo in alto a sinistra.
+# Dentro Zellij termway non riconosce WezTerm (XTVERSION risponde Zellij) e mette p=1 nelle
+# immagini kitty: WezTerm le raddoppia a ogni frame fino a bloccarsi. Senza p= kitty e WezTerm
+# sostituiscono comunque l'immagine; solo Noctty vuole p=1 (TERMWAY_KITTY_PLACEMENT_ID=1 tw ...).
 _tw_run() {
   if [[ -n $ZELLIJ ]]; then
     printf '\e]110\a\e]111\a'
     local -x TERMWAY_PIXEL_MOUSE=0
+    local -x TERMWAY_KITTY_PLACEMENT_ID=${TERMWAY_KITTY_PLACEMENT_ID:-0}
   fi
   GTK_THEME=Nordic-termway ADW_DEBUG_COLOR_SCHEME=prefer-dark termway "$@"
 }
