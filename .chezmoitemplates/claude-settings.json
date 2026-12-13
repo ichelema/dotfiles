@@ -82,6 +82,7 @@
       "Bash(python *)",
       "Bash(ruby *)",
       "Bash(mise x python -- python scripts/linear.py mutation:*)",
+      "Bash(python3 /home/ichelema/.claude/skills/trinity/skills/linear/scripts/linear.py mutation:*)",
       "Bash(ls*)",
       "Bash(sleep *)",
       "Bash(echo *)",
