@@ -1,0 +1,3 @@
+{{- /* Script di release di Trinity come sottocomando `git bumpversion`; senza Trinity in /Dati il link non viene creato */ -}}
+{{- $script := "/Dati/AI/Claude/Trinity/scripts/bin/git-bumpversion.mjs" -}}
+{{- if stat $script }}{{ $script }}{{ end -}}
