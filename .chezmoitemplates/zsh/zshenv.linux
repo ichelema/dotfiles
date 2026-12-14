@@ -60,6 +60,13 @@ export XDG_CONFIG_HOME XDG_CONFIG_DIR XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOM
 export MOSH_SERVER_NETWORK_TMOUT=604800
 
 {{ end -}}
+{{ if eq .chezmoi.hostname "browserino" -}}
+# server MCP Playwright: usa le schede di Vivaldi tramite la Playwright Extension
+# (il token PLAYWRIGHT_MCP_EXTENSION_TOKEN è in api-keys.zsh); solo qui c'è l'estensione
+export PLAYWRIGHT_MCP_EXTENSION=1
+export PLAYWRIGHT_MCP_EXECUTABLE_PATH=/usr/bin/vivaldi-stable
+
+{{ end -}}
 
 # API key AI/LLM: file a parte, gestito cifrato da chezmoi
 [ -r "$ZDOTDIR/api-keys.zsh" ] && source "$ZDOTDIR/api-keys.zsh"
