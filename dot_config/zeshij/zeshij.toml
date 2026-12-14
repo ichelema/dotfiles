@@ -10,8 +10,8 @@ show_icons = true
 show_windows = true
 # Pannello del picker (un intero = colonne, "80%" = percentuale dello schermo).
 # La preview (Tab) è la miniatura della tab. Più largo = più testo in ogni pane della miniatura.
-width = "60%"
-height = "80%"
+width = "44%"
+height = "62%"
 # Preview all'86% del pannello: la lista scende al minimo di 40 colonne.
 preview_width = 86
 
@@ -27,14 +27,29 @@ path = "/Dati/AI/Claude/Trinity"
 alias = "t"
 
 [[session]]
-name = "zeshij"
-path = "/mnt/data/Sviluppo/Progetti/zesh"
-alias = "z"
+name = "Progetti"
+path = "/Dati/Sviluppo/Progetti"
+alias = "p"
 
 [[session]]
 name = "hindsight-mod"
 path = "/Dati/AI/Claude/hindsight-mod"
 alias = "h"
+
+[[session]]
+name = "termway"
+path = "/Dati/Sviluppo/Progetti/Fork/20261207_termway"
+alias = "te"
+
+[[session]]
+name = "notcursesruby"
+path = "/Dati/Sviluppo/Progetti/Personali/20261027_notcursesruby"
+alias = "n"
+
+[[session]]
+name = "ratacharm"
+path = "/Dati/Sviluppo/Progetti/Personali/20260827_ratacharm"
+alias = "r"
 
 # ---- configurazione e note ---------------------------------------------------------------
 

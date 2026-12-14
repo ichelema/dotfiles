@@ -194,7 +194,7 @@
   "enabledPlugins": {
     "prismantis@inline": true,
     "replay@inline": false,
-    "filetree@claude-code-filetree": true,
+    "filetree@claude-code-filetree": false,
     "cache-tax@claude-code-mods": true
   },
   "extraKnownMarketplaces": {

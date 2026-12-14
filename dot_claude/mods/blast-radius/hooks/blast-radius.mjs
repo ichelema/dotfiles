@@ -174,15 +174,23 @@ function classify(command) {
   let dir = null; // where a `cd` earlier on the line moved to; null means the session folder
   const scopes = []; // dir to restore when a ( subshell ) closes
   const pushed = []; // pushd stack, for popd
-  for (const raw of command.split(/&&|\|\||;|\||\n/)) {
+  const vars = new Map(); // NAME → literal value, see trackVars
+  const parts = command.split(/(&&|\|\||;|\||\n)/); // segments at even indexes, separators between
+  for (let i = 0; i < parts.length; i += 2) {
+    const raw = parts[i];
     const opens = (raw.match(/^\s*\(+/)?.[0].trim().length) ?? 0;
     // Trailing redirects and & don't hide a closing ) : `(cd sub && make) > log`.
     const tail = raw.replace(/(?:\s*(?:\d*>>?|&>>?|<)\s*\S+|\s*&)+\s*$/, "");
     const closes = (tail.match(/\)+\s*$/)?.[0].trim().length) ?? 0;
+    // An assignment counts only if it runs on every path to what follows: at the
+    // start or after ; or a line break, not before a pipe, outside any subshell.
+    const before = i === 0 ? ";" : parts[i - 1];
+    const always = (before === ";" || before === "\n") && parts[i + 1] !== "|" && scopes.length === 0 && opens === 0 && closes === 0;
+    trackVars(raw, vars, always);
     for (let k = 0; k < opens; k += 1) {
       scopes.push(dir);
     }
-    const risk = classifySegment(raw, dir, pushed);
+    const risk = classifySegment(raw, dir, pushed, vars);
     if (risk !== null && risk.cd === undefined) {
       return risk;
     }
@@ -194,6 +202,35 @@ function classify(command) {
     }
   }
   return null;
+}
+
+// A segment made only of assignments with literal values: V=/a/b, V='a b', V="a b".
+// No $, `, \ or ( in a value, and no quoted ~ (bash doesn't expand it there).
+const ASSIGN = /([A-Za-z_][A-Za-z0-9_]*)=('([^'~][^']*|)'|"([^"$`\\~][^"$`\\]*|)"|([^\s'"$`\\;&|()<>]*))/g;
+const ONLY_ASSIGNS = /^\s*(?:[A-Za-z_][A-Za-z0-9_]*=(?:'[^'~][^']*'|''|"[^"$`\\~][^"$`\\]*"|""|[^\s'"$`\\;&|()<>]*)\s*)+$/;
+
+// Keeps the variables the agent names its scratch folder with (V=~/.claude/tmp/x;
+// … rm -rf "$V"). A variable stays known only while every assignment to it is
+// literal and always runs; any other appearance of its bare name (unset V,
+// read V, for V in, V=$x, V=x cmd) forgets it, so "$V" is held again.
+function trackVars(segment, vars, always) {
+  if (always && ONLY_ASSIGNS.test(segment)) {
+    for (const m of segment.matchAll(ASSIGN)) {
+      vars.set(m[1], m[3] ?? m[4] ?? m[5]);
+    }
+    return;
+  }
+  for (const name of [...vars.keys()]) {
+    if (new RegExp(`(^|[^$\\w{])${name}(?!\\w)`).test(segment)) {
+      vars.delete(name);
+    }
+  }
+}
+
+// $V and ${V} of a known variable; anything else ($X, ${V:-x}, $(...)) stays, and
+// a $ left in a path keeps it held.
+function expandVars(word, vars) {
+  return word.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)(?![\w{])/g, (m, a, b) => vars.get(a ?? b) ?? m);
 }
 
 // Words that can come before the real command without changing what it does.
@@ -211,7 +248,7 @@ function isScratch(target, dir) {
 }
 
 /** One segment: a risk, { cd } for a folder change, or null. */
-function classifySegment(segment, dir, pushed) {
+function classifySegment(segment, dir, pushed, vars) {
   {
     const words = tokenize(segment.trim().replace(/^[({]+\s*/, "").replace(/\s*[)}]+$/, ""));
     while (words.length > 0 && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0])) {
@@ -243,7 +280,7 @@ function classifySegment(segment, dir, pushed) {
     }
     const cmd = first.replace(/^\\/, ""); // \rm skips aliases; it's still rm
     if (cmd === "cd") {
-      return { cd: args[0] === "-" ? "-" : joinDir(dir, args[0]) };
+      return { cd: args[0] === "-" ? "-" : joinDir(dir, args[0] === undefined ? undefined : expandVars(args[0], vars)) };
     }
     if (cmd === "pushd") {
       pushed.push(dir);
@@ -258,7 +295,7 @@ function classifySegment(segment, dir, pushed) {
       const force = flags.some((f) => f === "--force" || (/^-[^-]/.test(f) && f.includes("f")));
       if (recursive || force) {
         const targets = args.filter((a) => !a.startsWith("-") || a === "-");
-        if (targets.length > 0 && targets.every((t) => isScratch(t, dir))) {
+        if (targets.length > 0 && targets.every((t) => isScratch(expandVars(t, vars), dir))) {
           return null;
         }
         return { kind: "rm", label: `rm ${flags.join(" ")}`.trim(), targets, dir };
