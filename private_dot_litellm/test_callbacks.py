@@ -61,7 +61,7 @@ class CallbackTests(unittest.TestCase):
                 self.assertEqual(hook(copy.deepcopy(result)), result)
 
     def test_non_chatgpt_unchanged(self):
-        for model in ("claude-opus", "claude-sonnet", "claude-haiku", "claude-fable", "claude-kimi-k3-high", "claude-deepseek-v4-pro", "openai/gpt-5"):
+        for model in ("claude-opus", "claude-sonnet", "claude-haiku", "claude-fable", "claude-kimi-k3-1-pro-high", "claude-deepseek-v4-pro", "openai/gpt-5"):
             with self.subTest(model=model):
                 data = {"model": model, "system": copy.deepcopy(SYSTEM), "tools": [], "litellm_session_id": "typingmind"}
                 self.assertEqual(hook(copy.deepcopy(data)), data)

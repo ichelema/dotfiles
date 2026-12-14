@@ -152,11 +152,11 @@ const stepAfterStart = async ($: any, on: any, models: string[] | null, text: st
   const { chunks, r } = await drain($.turn.step(step as never))
   return { sent, chunks, r }
 }
-const PROXY = ['claude-gpt-6-2-sol-xhigh', 'claude-kimi-k3-high', 'claude-deepseek-flash', 'claude-opus', 'claude-fable']
+const PROXY = ['claude-gpt-6-2-sol-xhigh', 'claude-kimi-k3-1-pro-high', 'claude-deepseek-flash', 'claude-opus', 'claude-fable']
 
 test('con la lista del proxy accetta un alias presente senza prefisso noto (claude-kimi-*)', async ($, on) => {
-  const { sent } = await stepAfterStart($, on, PROXY, '[litellm-model: claude-kimi-k3-high]\nAnalizza.')
-  expect(sent.model).toBe('claude-kimi-k3-high')
+  const { sent } = await stepAfterStart($, on, PROXY, '[litellm-model: claude-kimi-k3-1-pro-high]\nAnalizza.')
+  expect(sent.model).toBe('claude-kimi-k3-1-pro-high')
   expect(sent.output_config).toEqual({ effort: 'high' })
 })
 
@@ -167,15 +167,15 @@ for (const alias of ['claude-gemini-4-neon', 'claude-opus', 'fable']) {
     expect(sent).toBeUndefined() // nessuna chiamata a LiteLLM
     expect(chunks.map(c => c.kind)).toEqual(['text', 'stop'])
     expect(r.answer).toContain(`[litellm-bridge] alias "${alias}" non valido`)
-    expect(r.answer).toContain('claude-kimi-k3-high, claude-deepseek-flash') // alias disponibili, senza gli alias Claude
+    expect(r.answer).toContain('claude-kimi-k3-1-pro-high, claude-deepseek-flash') // alias disponibili, senza gli alias Claude
     expect(r.answer).not.toContain('claude-opus,')
     expect(r.stopReason).toBe('end_turn')
   })
 }
 
 test('proxy irraggiungibile a inizio sessione: vale ogni claude-* non Claude', async ($, on) => {
-  const { sent } = await stepAfterStart($, on, null, '[litellm-model: claude-kimi-k3-low]\nAnalizza.')
-  expect(sent.model).toBe('claude-kimi-k3-low')
+  const { sent } = await stepAfterStart($, on, null, '[litellm-model: claude-kimi-k3-1-pro-low]\nAnalizza.')
+  expect(sent.model).toBe('claude-kimi-k3-1-pro-low')
 })
 
 for (const alias of ['fable', 'claude-opus', 'claude-sonnet-5']) {
