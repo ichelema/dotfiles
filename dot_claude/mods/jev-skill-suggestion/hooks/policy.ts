@@ -211,6 +211,78 @@ function line(skill: Skill): string {
 }
 
 /**
+ * Il file di Trinity da cui un sottoagente prende `skills-allowed`: `agents/<nome>.md` per i tipi
+ * `trinity:<nome>` e `litellm-bridge:<nome>` (il gemello nasce dallo stesso file). Null per ogni
+ * altro tipo (general-purpose, Explore, teammate…) e per un nome che non è un nome di file.
+ */
+export function agentFile(dir: string, type: string): string | null {
+  const match = /^(?:trinity|litellm-bridge):([^:]+)$/.exec(type)
+  const name = match?.[1]
+  if (!dir || !name || !safeName(name)) return null
+  return `${dir.replace(/\/+$/, '')}/agents/${name}.md`
+}
+
+/**
+ * Le voci di `skills-allowed` nel frontmatter di un agente, più le skill di `skills:` (quelle che il
+ * motore precarica restano sempre ammesse). Null quando il file non ha frontmatter o la chiave
+ * manca: allora non si filtra niente. Legge solo queste due chiavi, nelle forme `a, b`, `[a, b]` e
+ * lista a blocchi; una chiave vuota è una lista vuota.
+ */
+export function skillsAllowed(markdown: string): string[] | null {
+  const lines = markdown.split('\n').map((raw) => raw.replace(/\r$/, ''))
+  if (lines[0]?.trim() !== '---') return null
+  const end = lines.findIndex((raw, i) => i > 0 && raw.trim() === '---')
+  const front = lines.slice(1, end === -1 ? lines.length : end)
+  const values = (key: string): string[] | null => {
+    const at = front.findIndex((raw) => raw.startsWith(`${key}:`))
+    if (at === -1) return null
+    const inline = (front[at] as string).slice(key.length + 1).replace(/\s#.*$/, '').trim()
+    const items: string[] = []
+    if (inline) {
+      items.push(...inline.replace(/^\[(.*)\]$/, '$1').split(','))
+    } else {
+      for (const raw of front.slice(at + 1)) {
+        const item = /^\s*-\s+(.*)$/.exec(raw)
+        if (!item) break
+        items.push((item[1] as string).replace(/\s#.*$/, ''))
+      }
+    }
+    return items.map((item) => item.trim().replace(/^(['"])(.*)\1$/, '$2')).filter(Boolean)
+  }
+  const allowed = values('skills-allowed')
+  if (allowed === null) return null
+  return [...allowed, ...(values('skills') ?? [])]
+}
+
+/**
+ * Se una skill passa le voci di `skills-allowed`: nome esatto, `*` come jolly, `@progetto` per le
+ * skill in `local` (quelle che `$.command.list()` dà con `source: 'user'`).
+ */
+export function skillAllowed(name: string, patterns: readonly string[], local: ReadonlySet<string>): boolean {
+  return patterns.some((pattern) => {
+    if (pattern === '@progetto') return local.has(name)
+    if (!pattern.includes('*')) return pattern === name
+    const source = pattern
+      .split('*')
+      .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))
+      .join('.*')
+    return new RegExp(`^${source}$`).test(name)
+  })
+}
+
+/**
+ * Le skill a cui il motore può far corrispondere il nome chiesto al tool Skill: senza lo `/`
+ * iniziale, il nome esatto se esiste, altrimenti i `<plugin>:<nome>` che finiscono con quel nome
+ * (il motore carica `mise` come `trinity:mise`). Se nessuno corrisponde, il nome com'è.
+ */
+export function resolveSkill(requested: string, known: readonly string[]): string[] {
+  const name = requested.trim().replace(/^\//, '')
+  if (known.includes(name)) return [name]
+  const suffixed = known.filter((candidate) => candidate.endsWith(`:${name}`))
+  return suffixed.length > 0 ? suffixed : [name]
+}
+
+/**
  * Whether a skill or plugin name may be spliced into a path: the engine's
  * names are directory basenames, so anything with a path separator or a
  * `..` segment is refused rather than resolved.

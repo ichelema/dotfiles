@@ -51,9 +51,12 @@
  * `~/.claude/plugins/installed_plugins.json`). A body that cannot be found
  * leaves that skill with its one-line description; nothing fails over it.
  *
- * Only the main conversation is handled. A subagent's own listing is left as
- * the engine renders it: its prompt is a tool call's argument, not a
- * `prompt.submit`, so nothing here could suggest for it.
+ * Only the main conversation gets suggestions: a subagent's prompt is a tool
+ * call's argument, not a `prompt.submit`. A subagent's listing is left as the
+ * engine renders it, unless its Trinity agent file says otherwise:
+ * `skills-allowed:` in `$TRINITY_PLUGIN_DIR/agents/<name>.md` keeps only the
+ * allowed skills in its listing, and a `tool.call` hook on the Skill tool
+ * refuses the others, which would still load by name.
  *
  * Every failure path is fail-open: a request that errors or runs past the
  * latency budget lets the prompt through with no suggestion, and the listing
@@ -72,6 +75,7 @@
  */
 import type { EngineInterface, Register } from 'claude-code'
 import {
+  agentFile,
   DEFAULT_BASE_URL,
   DEFAULT_MODEL,
   NONE,
@@ -105,13 +109,16 @@ import {
   rerankQuestions,
   requestBody,
   requestHeaders,
+  resolveSkill,
   selectProvider,
   setupAborted,
   setupInstructions,
   setupPlan,
   shortlistOf,
   validBackup,
+  skillAllowed,
   skillFileCandidates,
+  skillsAllowed,
   suggestionBlock,
   syncedFileCandidates,
   trimListing,
@@ -150,6 +157,33 @@ async function addProjectLists($: Pick<EngineInterface, 'session' | 'fs' | 'ui'>
       $.ui.log(`[jev-skill-suggestion] could not read ${path}: ${String(error)}`)
     }
   }
+}
+
+/**
+ * Le voci di `skills-allowed` per il sottoagente `agentId`, o null quando non si filtra: agente
+ * assente da `$.agent.list()`, tipo non Trinity, `TRINITY_PLUGIN_DIR` vuota, file mancante o
+ * illeggibile, chiave assente. Il file si legge una volta per tipo e per sessione (`cache`), così
+ * l'elenco di un tipo d'agente resta lo stesso per tutta la sessione.
+ */
+async function allowedFor(
+  $: Pick<EngineInterface, 'agent' | 'env' | 'fs' | 'ui'>,
+  cache: Map<string, string[] | null>,
+  agentId: string,
+): Promise<{ type: string; patterns: string[] } | null> {
+  const type = (await $.agent.list()).find((agent) => agent.id === agentId)?.type
+  if (!type) return null
+  if (!cache.has(type)) {
+    let patterns: string[] | null = null
+    const file = agentFile((await $.env.get('TRINITY_PLUGIN_DIR')) ?? '', type)
+    try {
+      if (file && (await $.fs.exists(file))) patterns = skillsAllowed(await $.fs.read(file))
+    } catch (error) {
+      $.ui.log(`[jev-skill-suggestion] could not read ${file}: ${String(error)}`)
+    }
+    cache.set(type, patterns)
+  }
+  const patterns = cache.get(type)
+  return patterns ? { type, patterns } : null
 }
 
 export const register: Register = (on, options) => {
@@ -255,6 +289,11 @@ export const register: Register = (on, options) => {
   let displayToId: Map<string, string> | null = null
   // Lo stesso elenco torna a ogni nuovo invio: il log ripete solo un testo nuovo.
   let lastWithheld = ''
+  // skills-allowed per tipo d'agente (null: nessun filtro), le skill lasciate nell'elenco di ogni
+  // sottoagente (per dirgli quali può caricare) e i tipi già scritti nel log.
+  const allowedByType = new Map<string, string[] | null>()
+  const keptByAgent = new Map<string, string[]>()
+  const loggedTypes = new Set<string>()
 
   on('prompt.attachment', { type: 'skill_listing' }, async ($, e, next) => {
     await (projectRead ??= addProjectLists($, lists, logDecisions))
@@ -291,6 +330,28 @@ export const register: Register = (on, options) => {
       if (logDecisions) $.ui.log(`[jev-skill-suggestion] ${describeStillListed(skills.length)}`)
     }
 
+    // Un sottoagente con skills-allowed vede solo le skill ammesse; se qualcosa non si legge, il
+    // suo elenco passa intatto.
+    if (e.agentId) {
+      let kept: string[] | null = null
+      try {
+        const allowed = await allowedFor($, allowedByType, e.agentId)
+        if (allowed) {
+          const local = new Set((await $.command.list()).filter((c) => c.source === 'user').map((c) => c.name))
+          kept = skills.map((skill) => skill.name).filter((name) => skillAllowed(name, allowed.patterns, local))
+          keptByAgent.set(e.agentId, kept)
+          if (logDecisions && !loggedTypes.has(allowed.type)) {
+            loggedTypes.add(allowed.type)
+            $.ui.log(`[jev-skill-suggestion] skills-allowed for ${allowed.type}: ${kept.length} of ${skills.length} skills listed (${kept.join(', ') || 'none'})`)
+          }
+        }
+      } catch (error) {
+        $.ui.log(`[jev-skill-suggestion] skills-allowed: left the listing whole: ${String(error)}`)
+        kept = null
+      }
+      if (kept) return { text: trimListing(e.text, new Set(kept)) }
+    }
+
     // A subagent's listing is not ours: nothing here suggests for a subagent,
     // so hiding its listing would leave it with no skills at all.
     if (!hideListing || e.agentId) return next(e)
@@ -310,6 +371,31 @@ export const register: Register = (on, options) => {
     }
     // Answered without `next`: the engine's text never reaches the model.
     return { text: kept }
+  })
+
+  // Lo stesso filtro sul tool Skill: una skill tolta dall'elenco si caricherebbe ancora per nome.
+  // Le skill di `skills:` non passano da qui (il motore le precarica) e sono comunque ammesse.
+  on('tool.call', { tool: 'Skill' }, async ($, e, next) => {
+    const requested = 'skill' in e && typeof e.skill === 'string' ? e.skill : ''
+    if (!e.agentId || !requested) return next(e)
+    let refusal: string | null = null
+    try {
+      const allowed = await allowedFor($, allowedByType, e.agentId)
+      if (allowed) {
+        const commands = await $.command.list()
+        const local = new Set(commands.filter((c) => c.source === 'user').map((c) => c.name))
+        const targets = resolveSkill(requested, commands.map((c) => c.name))
+        if (!targets.every((name) => skillAllowed(name, allowed.patterns, local))) {
+          const names = keptByAgent.get(e.agentId) ?? allowed.patterns
+          const name = allowed.type.slice(allowed.type.indexOf(':') + 1)
+          refusal = `La skill "${requested}" non è disponibile per questo agente (${allowed.type}): può caricare solo ${names.join(', ') || 'nessuna skill'}. Lo stabilisce skills-allowed in agents/${name}.md.`
+          if (logDecisions) $.ui.log(`[jev-skill-suggestion] skills-allowed: refused ${requested} to ${allowed.type}`)
+        }
+      }
+    } catch (error) {
+      $.ui.log(`[jev-skill-suggestion] skills-allowed: let ${requested} through: ${String(error)}`)
+    }
+    return refusal ? { deny: refusal } : next(e)
   })
 
   on('prompt.submit', async ($, e, next) => {

@@ -43,6 +43,10 @@ import {
   canonical,
   wideQuestions,
   projectLists,
+  agentFile,
+  skillsAllowed,
+  skillAllowed,
+  resolveSkill,
 } from '../hooks/policy.ts'
 import type { Candidate, PolicyConfig, Skill } from '../hooks/policy.ts'
 
@@ -526,4 +530,52 @@ test('a project settings file without this plugin adds nothing, and one that is 
     expect(lists.alwaysListed.size + lists.neverSuggested.size + lists.gateExempt.size).toBe(0)
   }
   expect(() => projectLists('{nope')).toThrow()
+})
+
+test('only Trinity agents and their litellm-bridge twins map to an agent file, by a safe name', () => {
+  expect(agentFile('/t', 'trinity:reviewer')).toBe('/t/agents/reviewer.md')
+  expect(agentFile('/t/', 'litellm-bridge:reviewer')).toBe('/t/agents/reviewer.md')
+  for (const type of ['general-purpose', 'Explore', 'teammate', 'other:reviewer', 'trinity:a:b', 'trinity:', 'trinity:..', 'trinity:a/b']) {
+    expect(agentFile('/t', type)).toBe(null)
+  }
+  expect(agentFile('', 'trinity:reviewer')).toBe(null)
+})
+
+test('skills-allowed reads inline, bracketed and block lists, and adds the preloaded skills', () => {
+  const agent = (front: string) => `---\nname: a\n${front}\n---\n\nskills-allowed: corpo, non frontmatter\n`
+  expect(skillsAllowed(agent('skills-allowed: trinity:linear, context7*, @progetto'))).toEqual(['trinity:linear', 'context7*', '@progetto'])
+  expect(skillsAllowed(agent('skills-allowed: [trinity:linear, "trinity:mise"]  # commento'))).toEqual(['trinity:linear', 'trinity:mise'])
+  expect(skillsAllowed(agent('skills-allowed:\n  - trinity:linear\n  - \'@progetto\'\ntools: Read'))).toEqual(['trinity:linear', '@progetto'])
+  expect(skillsAllowed(agent('skills-allowed: trinity:linear\nskills: trinity:tdd'))).toEqual(['trinity:linear', 'trinity:tdd'])
+  expect(skillsAllowed(agent('skills:\n  - trinity:tdd\nskills-allowed: trinity:linear'))).toEqual(['trinity:linear', 'trinity:tdd'])
+  expect(skillsAllowed(agent('skills-allowed:'))).toEqual([])
+})
+
+test('without the key or a frontmatter there is no filter', () => {
+  expect(skillsAllowed('---\nname: a\ntools: Read, Skill\nskills: trinity:tdd\n---\nskills-allowed: x\n')).toBe(null)
+  expect(skillsAllowed('skills-allowed: x\n')).toBe(null)
+  expect(skillsAllowed('')).toBe(null)
+})
+
+test('a skill passes by exact name, by wildcard or as a project skill with @progetto', () => {
+  const local = new Set(['notcurses-man'])
+  const patterns = ['trinity:linear', 'context7*', '@progetto']
+  expect(skillAllowed('trinity:linear', patterns, local)).toBe(true)
+  expect(skillAllowed('context7:context7-mcp', patterns, local)).toBe(true)
+  expect(skillAllowed('context7-mcp', patterns, local)).toBe(true)
+  expect(skillAllowed('notcurses-man', patterns, local)).toBe(true)
+  expect(skillAllowed('trinity:hindsight', patterns, local)).toBe(false)
+  expect(skillAllowed('trinity:linear-extra', patterns, local)).toBe(false)
+  expect(skillAllowed('notcurses-man', ['trinity:linear'], local)).toBe(false)
+  expect(skillAllowed('trinity.mise', ['trinity:m*'], local)).toBe(false)
+  expect(skillAllowed('anything', [], local)).toBe(false)
+})
+
+test('a short name sent to the Skill tool resolves to the plugin skill it loads', () => {
+  const known = ['trinity:mise', 'trinity:linear', 'other:linear', 'context7-mcp', 'context7:context7-mcp']
+  expect(resolveSkill('mise', known)).toEqual(['trinity:mise'])
+  expect(resolveSkill('/trinity:mise', known)).toEqual(['trinity:mise'])
+  expect(resolveSkill('linear', known)).toEqual(['trinity:linear', 'other:linear'])
+  expect(resolveSkill('context7-mcp', known)).toEqual(['context7-mcp'])
+  expect(resolveSkill('unknown', known)).toEqual(['unknown'])
 })

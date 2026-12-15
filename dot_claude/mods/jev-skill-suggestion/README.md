@@ -58,11 +58,12 @@ Skills you have hidden are still yours to run by typing `/name`.
 
 ## How it works
 
-Three hooks, two on the way in and one on the way out:
+Three hooks, two on the way in and one on the way out, plus one for subagents:
 
 | Hook | What it does |
 |---|---|
-| `prompt.attachment` on `skill_listing` | Answers the engine's skill listing with `{ text: null }`, so the model never reads it — or with the listing trimmed to the names in `alwaysListed`. The names the listing carried are remembered. |
+| `prompt.attachment` on `skill_listing` | Answers the engine's skill listing with `{ text: null }`, so the model never reads it — or with the listing trimmed to the names in `alwaysListed`. The names the listing carried are remembered. A subagent's listing is trimmed to its `skills-allowed` (see below). |
+| `tool.call` on `Skill` | In a subagent with `skills-allowed`, refuses a skill outside it. |
 | `prompt.submit` | Runs the two requests below and attaches the one winner, if any, to the prompt as a `<skill_relevance>` block the model reads and the user never sees — with the skill's own `SKILL.md` inside it (`inject: "content"`, the default), or with its name alone for the Skill tool (`inject: "suggest"`). |
 | `skill.prompt` | Observation: logs whether a skill the model loaded was the suggested one. Also writes the prompt of `/jev-skill-suggestion:setup` (see Install). |
 
@@ -88,7 +89,23 @@ A typed `/name` still loads any skill, suggested or not.
 
 **Where the candidates come from.** The listing is rendered at the turn's first model request, *after* `prompt.submit` has run, so the first prompt of a session would have nothing to choose from if the listing were the source. The candidates come from `$.command.list()` instead — every command the person can run, less the built-ins (`/help`, `/clear`, and Claude Code's bundled skills, which have no file to inject) and the names in `neverSuggested`. Skills hidden with `skillOverrides` are still candidates: the mod loads the winner itself. With `inject: "suggest"`, once a listing has been seen only the skills it named are offered, since there the Skill tool does the loading and the listing is the engine's word on what it will load. A skill whose own frontmatter says `disable-model-invocation: true` is never picked in either mode.
 
-**Only the main conversation.** A subagent's own skill listing is left as the engine renders it. Its prompt is a tool call's argument, not a `prompt.submit`, so nothing here could suggest for it, and hiding its listing would leave it with no skills at all.
+**Suggestions are for the main conversation only.** A subagent's prompt is a tool call's argument, not a `prompt.submit`, so nothing here suggests for it, and its listing is not withheld: that would leave it with no skills at all.
+
+**Skills per subagent (`skills-allowed`).** A Trinity agent can name, in the frontmatter of `agents/<name>.md` under `$TRINITY_PLUGIN_DIR`, the skills its subagents may see and load. The same key applies to its `litellm-bridge:<name>` twin, which is built from the same file. The engine ignores the key, as it does with `litellm-model`:
+
+```yaml
+skills-allowed: trinity:linear, trinity:mise, context7*, @progetto
+```
+
+- Entries are separated by commas; `[a, b]` and a YAML block list also work. An entry is an exact name, a pattern with `*` as a wildcard, or `@progetto`: every skill `$.command.list()` reports with `source: user`, i.e. the project's own (and `~/.claude/skills`, if any).
+- An empty key means no skill at all.
+- The skills under `skills:` are always allowed: the engine preloads them without the Skill tool.
+- The subagent's listing keeps only the allowed skills. A `tool.call` hook on `Skill` refuses any other one, short names (`mise` for `trinity:mise`) included, since a skill left out of the listing still loads by name. The model reads the refusal along with the skills it may load.
+- Nothing changes for the main conversation, for any other agent type (general-purpose, Explore, teammates), or for an agent without the key. The filter is also skipped when `TRINITY_PLUGIN_DIR` is unset or the file cannot be read.
+- The file is read once per agent type per session, so an edit takes effect from the next session. Each type logs one line: `skills-allowed for <type>: N of M skills listed (…)`.
+- Limits:
+  - a project skill whose frontmatter `name:` differs from its directory is not matched by `@progetto`;
+  - there is no exclusion syntax, so `@progetto` brings every project skill.
 
 **The listing hook always answers the same way**, so the model's prompt cache holds: the engine asks once per attachment and keeps the answer for the process.
 
