@@ -58,8 +58,9 @@ bindsym $mod+q kill
 # Unica eccezione a ctrl+alt: ctrl+shift+p, scelto dall'utente (lo toglie alle app dentro sway).
 # ADW_DEBUG_COLOR_SCHEME anche qui: satty è libadwaita e senza la variabile si apre chiaro
 bindsym Control+Shift+p exec grim -g "$(slurp)" - | ADW_DEBUG_COLOR_SCHEME=prefer-dark satty --filename - --output-filename ~/Immagini/screenshot-%Y%m%d-%H%M%S.png
-# Alt + trascinamento sposta le finestre flottanti (accetta un solo modificatore)
-floating_modifier Mod1 normal
+# Ctrl + trascinamento: tasto sinistro sposta, destro ridimensiona.
+# Sway accetta un solo modificatore (ctrl+alt dà "Invalid modifier") e alt serve a zellij.
+floating_modifier Control normal
 
 # Sway: ricarica configurazione, esci (senza conferma, chiude anche termway)
 bindsym $mod+BackSpace reload
