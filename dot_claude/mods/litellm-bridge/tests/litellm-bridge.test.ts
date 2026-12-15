@@ -371,6 +371,8 @@ test('frontmatter: blocchi |, scalari su più righe, apici, null e liste alla st
     vuoto: null, lista: ['a', 'b, c'], numeri: [1, 2.5, '3'],
   })
   expect(parseFrontmatter('Solo testo, senza frontmatter.')).toEqual({ fields: {}, body: 'Solo testo, senza frontmatter.' })
+  // un escape YAML che JSON non conosce non deve far lanciare il parser (fermerebbe tutti i gemelli)
+  expect(parseFrontmatter('---\n"chiave\\q": 1\n---\n').fields).toEqual({ 'chiave\\q': 1 })
 })
 
 // Una Trinity finta con gli agenti dati: process.run risponde al ciclo su agents/*.md.

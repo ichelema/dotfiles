@@ -100,7 +100,7 @@ export const parseFrontmatter = (text: string): { fields: Record<string, Yaml>; 
       const kv = KEY.exec(raw[i]!.trimStart())
       i++
       if (!kv) continue // riga che non è `chiave: valore`: YAML non valido, la salto
-      const key = kv[1] !== undefined ? JSON.parse(`"${kv[1]}"`) : kv[2] !== undefined ? kv[2].replace(/''/g, "'") : kv[3]!
+      const key = kv[1] !== undefined ? String(scalar(`"${kv[1]}"`)) : kv[2] !== undefined ? kv[2].replace(/''/g, "'") : kv[3]!
       out[key] = value(stripComment(kv[4] ?? ''), ind)
     }
     return out
