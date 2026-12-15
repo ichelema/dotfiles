@@ -194,10 +194,6 @@ keybinds clear-defaults=true {
         bind "Alt down" { MoveFocus "down"; SwitchToMode "locked"; }
         bind "Alt up" { MoveFocus "up"; SwitchToMode "locked"; }
         bind "Alt right" { MoveFocusOrTab "right"; SwitchToMode "locked"; }
-        bind "Ctrl Alt left" { MoveFocusOrTab "left"; SwitchToMode "locked"; }
-        bind "Ctrl Alt down" { MoveFocus "down"; SwitchToMode "locked"; }
-        bind "Ctrl Alt up" { MoveFocus "up"; SwitchToMode "locked"; }
-        bind "Ctrl Alt right" { MoveFocusOrTab "right"; SwitchToMode "locked"; }
         bind "e" { EditScrollback; SwitchToMode "locked"; }
         bind "s" { SwitchToMode "entersearch"; SearchInput 0; }
     }
@@ -251,11 +247,6 @@ keybinds clear-defaults=true {
         bind "Alt down" { MoveFocus "down"; }
         bind "Alt up" { MoveFocus "up"; }
         bind "Alt right" { MoveFocusOrTab "right"; }
-        // in kitty Alt+frecce le cattura il kitten zellij_nav.py: Ctrl+Alt+frecce arrivano sempre a zellij, anche via ssh
-        bind "Ctrl Alt left" { MoveFocusOrTab "left"; }
-        bind "Ctrl Alt down" { MoveFocus "down"; }
-        bind "Ctrl Alt up" { MoveFocus "up"; }
-        bind "Ctrl Alt right" { MoveFocusOrTab "right"; }
     }
     shared {
         bind "Alt 1" { GoToTab 1; }
