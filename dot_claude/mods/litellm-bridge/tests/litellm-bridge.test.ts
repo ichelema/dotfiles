@@ -98,11 +98,11 @@ test('[litellm-model: claude-gemini-…] cambia modello e, senza livello di effo
   expect(sent.output_config).toBeUndefined()
 })
 
-test('[litellm-model: claude-deepseek-…] cambia modello e, senza livello di effort nell\'alias, non manda thinking', async ($, on) => {
-  const sent = await sentFor($, on, '[litellm-model: claude-deepseek-flash]\nAnalizza il deadlock.')
-  expect(sent.model).toBe('claude-deepseek-flash')
-  expect(sent.thinking).toBeUndefined()
-  expect(sent.output_config).toBeUndefined()
+test('[litellm-model: claude-deepseek-flash-max] manda a DeepSeek l\'effort del suffisso', async ($, on) => {
+  const sent = await sentFor($, on, '[litellm-model: claude-deepseek-flash-max]\nAnalizza il deadlock.')
+  expect(sent.model).toBe('claude-deepseek-flash-max')
+  expect(sent.thinking).toEqual({ type: 'adaptive', summary: 'detailed' })
+  expect(sent.output_config).toEqual({ effort: 'max' })
 })
 
 test('unisce i messaggi assistant consecutivi del transcript (DeepSeek risponde 400 se separati)', async ($, on) => {
@@ -152,7 +152,7 @@ const stepAfterStart = async ($: any, on: any, models: string[] | null, text: st
   const { chunks, r } = await drain($.turn.step(step as never))
   return { sent, chunks, r }
 }
-const PROXY = ['claude-gpt-6-2-sol-xhigh', 'claude-kimi-k3-1-pro-high', 'claude-deepseek-flash', 'claude-opus', 'claude-fable']
+const PROXY = ['claude-gpt-6-2-sol-xhigh', 'claude-kimi-k3-1-pro-high', 'claude-deepseek-flash-high', 'claude-opus', 'claude-fable']
 
 test('con la lista del proxy accetta un alias presente senza prefisso noto (claude-kimi-*)', async ($, on) => {
   const { sent } = await stepAfterStart($, on, PROXY, '[litellm-model: claude-kimi-k3-1-pro-high]\nAnalizza.')
@@ -167,7 +167,7 @@ for (const alias of ['claude-gemini-4-neon', 'claude-opus', 'fable']) {
     expect(sent).toBeUndefined() // nessuna chiamata a LiteLLM
     expect(chunks.map(c => c.kind)).toEqual(['text', 'stop'])
     expect(r.answer).toContain(`[litellm-bridge] alias "${alias}" non valido`)
-    expect(r.answer).toContain('claude-kimi-k3-1-pro-high, claude-deepseek-flash') // alias disponibili, senza gli alias Claude
+    expect(r.answer).toContain('claude-kimi-k3-1-pro-high, claude-deepseek-flash-high') // alias disponibili, senza gli alias Claude
     expect(r.answer).not.toContain('claude-opus,')
     expect(r.stopReason).toBe('end_turn')
   })
@@ -188,10 +188,10 @@ for (const alias of ['fable', 'claude-opus', 'claude-sonnet-5']) {
 }
 
 test('la vecchia riga [gpt-model: …] ferma il passo con un errore che indica il nuovo nome', async ($, on) => {
-  const { sent, r } = await stepAfterStart($, on, PROXY, '[gpt-model: claude-deepseek-flash]\nAnalizza.')
+  const { sent, r } = await stepAfterStart($, on, PROXY, '[gpt-model: claude-deepseek-flash-high]\nAnalizza.')
   expect(sent).toBeUndefined()
   expect(r.answer).toContain('[litellm-bridge] la riga [gpt-model: …] ora si chiama [litellm-model: …]')
-  expect(r.answer).toContain('[litellm-model: claude-deepseek-flash]')
+  expect(r.answer).toContain('[litellm-model: claude-deepseek-flash-high]')
 })
 
 test('il segnaposto [litellm-model: <alias LiteLLM>] delle istruzioni non è un override', async ($, on) => {

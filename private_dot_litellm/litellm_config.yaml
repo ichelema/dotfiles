@@ -376,14 +376,13 @@ model_list:
   # =========================
   # DeepSeek via DeepSeek API
   # =========================
-  # Unico modello unificato: deepseek-flash (V4.1 Flash). Il reasoning e'
-  # sempre attivo (reasoning_content presente anche senza parametro
-  # `thinking`), quindi non servono alias separati per il thinking.
-  # Prezzi peak per MTok (off-peak = meta'): input 0.30, output 1.20,
-  # cache hit 0.006. Cache write non addebitata -> 0.
-  # Verificato il 2026-09-24 su GET https://api.deepseek.com/models.
+  # deepseek-flash punta all'ultima build di V4.1 Flash (1214 dal 2026-12-14).
+  # Reasoning sempre attivo; effort: low | high | max (default high), un
+  # alias per livello. Prezzi peak per MTok (off-peak = meta'): input 0.30,
+  # output 1.20, cache hit 0.006. Cache write non addebitata -> 0.
+  # Verificato il 2026-12-15 su GET https://api.deepseek.com/models.
 
-  - model_name: claude-deepseek-flash
+  - model_name: claude-deepseek-flash-low
     model_info:
       supports_vision: true
       max_input_tokens: 1000000
@@ -395,6 +394,35 @@ model_list:
     litellm_params:
       model: deepseek/deepseek-flash
       api_key: os.environ/DEEPSEEK_API_KEY
+      reasoning_effort: low
+
+  - model_name: claude-deepseek-flash-high
+    model_info:
+      supports_vision: true
+      max_input_tokens: 1000000
+      max_output_tokens: 384000
+      input_cost_per_token: 0.0000003
+      output_cost_per_token: 0.0000012
+      cache_creation_input_token_cost: 0
+      cache_read_input_token_cost: 0.000000006
+    litellm_params:
+      model: deepseek/deepseek-flash
+      api_key: os.environ/DEEPSEEK_API_KEY
+      reasoning_effort: high
+
+  - model_name: claude-deepseek-flash-max
+    model_info:
+      supports_vision: true
+      max_input_tokens: 1000000
+      max_output_tokens: 384000
+      input_cost_per_token: 0.0000003
+      output_cost_per_token: 0.0000012
+      cache_creation_input_token_cost: 0
+      cache_read_input_token_cost: 0.000000006
+    litellm_params:
+      model: deepseek/deepseek-flash
+      api_key: os.environ/DEEPSEEK_API_KEY
+      reasoning_effort: max
 
   # =========================
   # Gemini 4 Neon via Gemini API
