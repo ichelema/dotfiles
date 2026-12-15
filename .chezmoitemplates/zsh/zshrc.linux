@@ -275,7 +275,7 @@ _tw_run() {
   GTK_THEME=Nordic-termway ADW_DEBUG_COLOR_SCHEME=prefer-dark termway "$@"
 }
 unalias tw twd 2>/dev/null
-tw() { _tw_run --kitty --no-jpeg --scale 1.25 --no-splash -- "$@" }
+tw() { _tw_run --kitty --no-jpeg --transparent --scale 1.25 --no-splash -- "$@" }
 # Desktop sway dentro termway: pixman perché termway accetta solo buffer wl_shm;
 # TW_PARENT_DISPLAY serve al ponte della clipboard in ~/.config/sway-termway/config;
 # --no-wm (patch locale di termway): niente barra del titolo e taskbar di termway attorno a sway
