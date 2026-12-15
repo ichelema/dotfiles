@@ -261,6 +261,7 @@ alias kitty="kitty --single-instance "
 # App grafica dentro il terminale con termway: tw <applicazione>
 # GTK_THEME: dentro termway manca il servizio XFCE che comunica il tema scuro;
 # Nordic-termway è Nordic senza l'ombra GTK, che in termway appare come un alone;
+# TW_GTK_THEME cambia il tema (tw usa Nordic-termway-trasparente: sfondo con alpha, --transparent);
 # ADW_DEBUG_COLOR_SCHEME: le app libadwaita (es. satty) ignorano GTK_THEME, così sono scure
 # In Zellij uno sfondo del pane fissato con OSC 11 (da un programma eseguito prima) fa colorare
 # ogni cella, e kitty disegna sotto quelle celle le immagini di termway (z-index minimo): schermo
@@ -272,10 +273,10 @@ _tw_run() {
     printf '\e]110\a\e]111\a'
     local -x TERMWAY_PIXEL_MOUSE=0
   fi
-  GTK_THEME=Nordic-termway ADW_DEBUG_COLOR_SCHEME=prefer-dark termway "$@"
+  GTK_THEME=${TW_GTK_THEME:-Nordic-termway} ADW_DEBUG_COLOR_SCHEME=prefer-dark termway "$@"
 }
 unalias tw twd 2>/dev/null
-tw() { _tw_run --kitty --no-jpeg --transparent --scale 1.25 --no-splash -- "$@" }
+tw() { TW_GTK_THEME=Nordic-termway-trasparente _tw_run --kitty --no-jpeg --transparent --scale 1.25 --no-splash -- "$@" }
 # Desktop sway dentro termway: pixman perché termway accetta solo buffer wl_shm;
 # TW_PARENT_DISPLAY serve al ponte della clipboard in ~/.config/sway-termway/config;
 # --no-wm (patch locale di termway): niente barra del titolo e taskbar di termway attorno a sway
