@@ -1,4 +1,5 @@
 import { expect, test } from 'claude-code/testing'
+import { parseFrontmatter } from '../hooks/frontmatter'
 
 const step = { turnId: 't1', index: 0, model: 'claude-gpt-6-2-sol-xhigh', messageCount: 1, agentId: 'a1' }
 // Legge lo stream fino in fondo: i chunk e il valore di ritorno del generatore.
@@ -301,4 +302,151 @@ test('registra litellm-bridge:<nome> per ogni agente Trinity con litellm-model n
   const d = registered.find(a => a.name === 'deep-reasoner')
   expect(d.model).toBe('claude-gpt-6-2-sol-max') // qualsiasi livello di effort nell'alias
   expect(d.tools).toEqual(['Read', 'Grep', 'Glob', 'LSP', 'Bash', 'Edit', 'Write', 'Skill', 'mcp__context7__resolve-library-id', 'mcp__context7__query-docs', 'SubagentHandback']) // senza tools: tutti quelli con schema
+})
+
+// Il frontmatter d'esempio della documentazione degli agenti, con litellm-model e qualche caso limite.
+const PROBE = [
+  '---',
+  'name: probe',
+  'description: >-',
+  '  Riga uno',
+  '  riga due.',
+  '',
+  '  Secondo paragrafo.',
+  'tools: Read, Bash, Write  # commento in coda',
+  'disallowedTools: [Write, "mcp__context7__*"]',
+  'model: sonnet',
+  'litellm-model: claude-deepseek-flash-low',
+  '# litellm-model: claude-gemini-4-neon',
+  'permissionMode: acceptEdits',
+  'maxTurns: 20',
+  'skills:',
+  '  - trinity:mise',
+  "  - 'trinity:tdd'",
+  'mcpServers: server1',
+  'memory: user',
+  'background: false',
+  'effort: high',
+  'isolation: worktree',
+  'initialPrompt: "Inizia: {{intent}}"',
+  'experimental:',
+  '  cacheTtl: "1h"',
+  'hooks:',
+  '  PreToolUse:',
+  '    - matcher: "Bash"',
+  '      hooks:',
+  '        - type: command',
+  '          command: "./scripts/security-check.sh"',
+  'color: red',
+  '---',
+  '',
+  'Corpo del prompt.',
+].join('\n')
+
+test('frontmatter: legge il formato completo di un file agente', async () => {
+  const { fields, body } = parseFrontmatter(PROBE)
+  expect(fields).toEqual({
+    name: 'probe', description: 'Riga uno riga due.\nSecondo paragrafo.', tools: 'Read, Bash, Write',
+    disallowedTools: ['Write', 'mcp__context7__*'], model: 'sonnet', 'litellm-model': 'claude-deepseek-flash-low',
+    permissionMode: 'acceptEdits', maxTurns: 20, skills: ['trinity:mise', 'trinity:tdd'], mcpServers: 'server1',
+    memory: 'user', background: false, effort: 'high', isolation: 'worktree', initialPrompt: 'Inizia: {{intent}}',
+    experimental: { cacheTtl: '1h' },
+    hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: './scripts/security-check.sh' }] }] },
+    color: 'red',
+  })
+  expect(body).toBe('Corpo del prompt.')
+})
+
+test('frontmatter: blocchi |, scalari su più righe, apici, null e liste alla stessa indentazione', async () => {
+  const { fields } = parseFrontmatter(['---',
+    'note: |', '  riga a', '    rientrata', '', '  riga c',
+    'lunga: testo che', '  continua qui',
+    "apice: 'l''agente # non è un commento'",
+    'vuoto:',
+    'lista:', '- a', '- "b, c"',
+    'numeri: [1, 2.5, "3"]',
+    '---', 'x'].join('\n'))
+  expect(fields).toEqual({
+    note: 'riga a\n  rientrata\n\nriga c\n', lunga: 'testo che continua qui', apice: "l'agente # non è un commento",
+    vuoto: null, lista: ['a', 'b, c'], numeri: [1, 2.5, '3'],
+  })
+  expect(parseFrontmatter('Solo testo, senza frontmatter.')).toEqual({ fields: {}, body: 'Solo testo, senza frontmatter.' })
+})
+
+// Una Trinity finta con gli agenti dati: process.run risponde al ciclo su agents/*.md.
+const trinity = (on: any, agents: Record<string, string>) => {
+  on('env.get', (_: unknown, e: any) => ({ value: e.name === 'TRINITY_PLUGIN_DIR' ? 'E:/trinity' : undefined }) as never)
+  on('process.run', (_: unknown, e: any) => {
+    if (e.argv[0] === 'bash' && String(e.argv[2]).includes('agents/*.md'))
+      return { value: { exitCode: 0, stderr: '', stdout: Object.entries(agents).map(([n, t]) => `\n===agent:${n}\n${t}\n`).join('') } } as never
+    return { value: { exitCode: 0, stdout: 'sk-test', stderr: '' } } as never
+  })
+  on('session.start', async (_: unknown, e: any) => ({ cwd: e.cwd }) as never)
+}
+const pick = (o: any, keys: string[]) => Object.fromEntries(keys.filter(k => k in o).map(k => [k, o[k]]))
+
+test('passa al motore i campi del frontmatter che applica a un agente nativo', async ($, on) => {
+  const registered: any[] = []
+  trinity(on, { probe: PROBE })
+  on('agent.register', (_, e) => { registered.push(e); return { value: {} } as never })
+  await $.session.start({ cwd: 'E:/wd' } as never)
+  const p = registered.find(a => a.name === 'probe')
+  expect(pick(p, ['model', 'prompt', 'disallowedTools', 'permissionMode', 'maxTurns', 'skills', 'mcpServers', 'memory', 'isolation', 'initialPrompt', 'hooks'])).toEqual({
+    model: 'claude-deepseek-flash-low', prompt: 'Corpo del prompt.',
+    disallowedTools: ['Write', 'mcp__context7__*'], permissionMode: 'acceptEdits', maxTurns: 20,
+    skills: ['trinity:mise', 'trinity:tdd'], mcpServers: ['server1'], memory: 'user', isolation: 'worktree',
+    initialPrompt: 'Inizia: {{intent}}',
+    hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: './scripts/security-check.sh' }] }] },
+  })
+  expect(p.description).toContain('Riga uno riga due.\nSecondo paragrafo.')
+  // background: false non va passato; effort, color, experimental e litellm-model restano fuori
+  expect(pick(p, ['background', 'effort', 'color', 'experimental', 'litellm-model'])).toEqual({})
+})
+
+test('se il motore rifiuta i campi del frontmatter il gemello resta con i campi di base e lo dice', async ($, on) => {
+  const registered: any[] = []
+  trinity(on, { probe: PROBE, altro: '---\nname: altro\nlitellm-model: claude-gpt-6-2-sol-high\n---\nAltro.' })
+  on('agent.register', (_, e) => {
+    if (e.maxTurns !== undefined) return { deny: 'maxTurns: atteso un intero positivo' } as never
+    registered.push(e)
+    return { value: {} } as never
+  })
+  await $.session.start({ cwd: 'E:/wd' } as never)
+  expect(registered.map(a => a.name)).toEqual(['worker', 'probe', 'altro']) // i gemelli seguenti si registrano
+  const p = registered.find(a => a.name === 'probe')
+  expect(p.description).toContain('[litellm-bridge] campi del frontmatter rifiutati dal motore e ignorati')
+  expect(p.description).toContain('maxTurns: atteso un intero positivo')
+  expect(pick(p, ['permissionMode', 'maxTurns', 'hooks'])).toEqual({})
+})
+
+// Come implementer.md: senza tools (tutti quelli della mod), con esclusioni di ogni forma.
+const IMPL = '---\nname: impl\nlitellm-model: claude-deepseek-flash-max\ndisallowedTools: mcp__hindsight__*, Agent, mcp__context7__*, LSP, Bash(rm:*)\n---\nImplementa.'
+
+test('disallowedTools toglie i tool registrati: nomi esatti e *, non i pattern con argomenti', async ($, on) => {
+  const registered: any[] = []
+  trinity(on, { probe: PROBE, impl: IMPL })
+  on('agent.register', (_, e) => { registered.push(e); return { value: {} } as never })
+  await $.session.start({ cwd: 'E:/wd' } as never)
+  expect(registered.find(a => a.name === 'probe').tools).toEqual(['Read', 'Bash', 'SubagentHandback']) // Write elencato ma escluso
+  expect(registered.find(a => a.name === 'impl').tools).toEqual(['Read', 'Grep', 'Glob', 'Bash', 'Edit', 'Write', 'Skill', 'SubagentHandback']) // Bash(rm:*): Bash resta
+})
+
+test('disallowedTools vale anche per i tool mandati al modello nel turn.step', async ($, on) => {
+  let sent: any
+  trinity(on, { impl: IMPL })
+  on('agent.register', () => ({ value: {} }) as never)
+  on('agent.list', () => agent('litellm-bridge:impl'))
+  const pool = ['Read', 'Grep', 'Glob', 'LSP', 'Bash', 'Edit', 'Write', 'Skill', 'Agent', 'mcp__context7__query-docs', 'mcp__context7__resolve-library-id']
+  on('tool.list', () => ({ value: pool.map(name => ({ name, description: '', mcp: name.startsWith('mcp__') })) }) as never)
+  on('session.messages', () => ({ value: [{ role: 'user', content: [{ type: 'text', text: 'Implementa. Consegna con SubagentHandback({message}).' }] }] }) as never)
+  on('session.cwd', () => ({ value: 'E:/wd' }) as never)
+  on('process.spawn', async function* (_: unknown, e: any) {
+    sent = JSON.parse(e.input!)
+    yield { stream: 'stdout', text: SSE }
+    return { value: { code: 0, signal: null } }
+  })
+  on('turn.step', async function* () { throw new Error('non deve arrivare al motore') })
+  await $.session.start({ cwd: 'E:/wd' } as never)
+  await drain($.turn.step(step as never))
+  expect(sent.tools.map((t: any) => t.name)).toEqual(['Read', 'Grep', 'Glob', 'Bash', 'Edit', 'Write', 'Skill', 'SubagentHandback'])
 })

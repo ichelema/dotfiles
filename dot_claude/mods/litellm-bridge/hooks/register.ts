@@ -1,4 +1,5 @@
 import type { Register } from 'claude-code'
+import { parseFrontmatter, type Yaml } from './frontmatter'
 
 // Alias di ~/.litellm/litellm_config.yaml. È anche la "pillola avvelenata": se l'hook
 // fallisse, il motore manderebbe la richiesta ad api.anthropic.com con questo nome
@@ -78,17 +79,32 @@ type Spec = { prompt: string; tools: string[] }
 // Agenti serviti dalla mod, per tipo: il worker interno più i gemelli letti da agents/*.md di Trinity.
 const AGENTS: Record<string, Spec> = { 'litellm-bridge:worker': { prompt: PROMPT, tools: DEFAULT } }
 
-// Frontmatter YAML minimo: `chiave: valore`, blocchi `>-` e `|` ripiegati su una riga. Basta per agents/*.md.
-const parseFrontmatter = (text: string) => {
-  const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(text)
-  const fields: Record<string, string> = {}
-  let key = ''
-  for (const line of (m?.[1] ?? '').split(/\r?\n/)) {
-    const kv = /^([\w-]+):\s*(.*)$/.exec(line)
-    if (kv) { key = kv[1]!; fields[key] = /^[>|]-?$/.test(kv[2]!) ? '' : kv[2]! }
-    else if (key && /^\s+\S/.test(line)) fields[key] = `${fields[key]} ${line.trim()}`.trim()
+// Lista del frontmatter: lista YAML o stringa con le voci separate da virgole (`tools: Read, Bash`).
+const toList = (v: Yaml): Yaml[] => (Array.isArray(v) ? v : String(v).split(','))
+  .map(s => typeof s === 'string' ? s.trim() : s).filter(s => s !== '' && s !== null)
+
+// `disallowedTools` toglie un tool anche dallo schema mandato al modello: nome esatto, o con `*` che vale
+// qualsiasi testo (`mcp__hindsight__*`). Un pattern con argomenti (`Bash(rm:*)`) limita solo alcune chiamate:
+// lo applica il motore e il tool resta al modello.
+const disallowed = (patterns: string[]) => (tool: string) => patterns.some(p => p.includes('*')
+  ? new RegExp(`^${p.split('*').map(s => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`).test(tool)
+  : p === tool)
+
+// Campi del frontmatter che il motore applica al gemello come a un agente nativo, con i tipi che vuole
+// `$.agent.register`. Fuori: `model` (il gemello usa `litellm-model`), `effort` (quello di LiteLLM viene dal
+// suffisso dell'alias), `color` ed `experimental` (`register` non li prende), `name`, `description`, `tools`.
+const ENGINE_FIELDS = ['disallowedTools', 'permissionMode', 'mcpServers', 'hooks', 'maxTurns', 'autoCompactWindow', 'skills', 'initialPrompt', 'memory', 'background', 'omitClaudeMd', 'isolation']
+const LISTS = ['disallowedTools', 'mcpServers', 'skills']
+const FLAGS = ['background', 'omitClaudeMd'] // `register` li prende solo come `true`
+const engineFields = (fields: Record<string, Yaml>) => {
+  const out: Record<string, Yaml> = {}
+  for (const k of ENGINE_FIELDS) {
+    const v = fields[k]
+    if (v === undefined || v === null) continue
+    if (FLAGS.includes(k)) { if (v === true) out[k] = true }
+    else out[k] = LISTS.includes(k) ? toList(v) : v
   }
-  return { fields, body: (m?.[2] ?? text).trim() }
+  return out
 }
 
 export const register: Register = on => {
@@ -115,7 +131,8 @@ export const register: Register = on => {
       tools: DEFAULT,
     })
     // Agenti Trinity con `litellm-model:` nel frontmatter → gemello litellm-bridge:<nome>: stesso prompt,
-    // descrizione e tool, modello LiteLLM (l'effort viene dal suffisso dell'alias, es. -sol-xhigh).
+    // descrizione e tool, modello LiteLLM (l'effort viene dal suffisso dell'alias, es. -sol-xhigh), e i campi
+    // del frontmatter che il motore applica come a un agente nativo (ENGINE_FIELDS).
     // Tool senza schema nella mod (MCP fuori da TOOLS) vengono scartati: il modello non potrebbe chiamarli.
     const dir = await $.env.get('TRINITY_PLUGIN_DIR')
     if (dir) {
@@ -125,17 +142,26 @@ export const register: Register = on => {
         const name = chunk.slice(0, nl).trim()
         const { fields, body } = parseFrontmatter(chunk.slice(nl + 1))
         const model = fields['litellm-model']
-        if (!model) continue
-        const wanted = fields.tools ? fields.tools.split(',').map(s => s.trim()) : DEFAULT
-        const tools = TOOLS.map(t => t.name).filter(t => wanted.includes(t) || t === 'SubagentHandback')
+        if (typeof model !== 'string' || !model) continue
+        const wanted = fields.tools != null ? toList(fields.tools).map(String) : DEFAULT
+        const off = disallowed(fields.disallowedTools != null ? toList(fields.disallowedTools).map(String) : [])
+        const tools = TOOLS.map(t => t.name).filter(t => (wanted.includes(t) || t === 'SubagentHandback') && !off(t))
         AGENTS[`litellm-bridge:${name}`] = { prompt: body, tools }
-        await $.agent.register({
+        const spec = {
           name,
-          description: `[LiteLLM ${model}] ${fields.description ?? ''} Usalo solo quando il command o l'utente chiede esplicitamente un modello non-Claude; altrimenti usa trinity:${name}.${HINT}`,
+          description: `[LiteLLM ${model}] ${String(fields.description ?? '')} Usalo solo quando il command o l'utente chiede esplicitamente un modello non-Claude; altrimenti usa trinity:${name}.${HINT}`,
           prompt: body,
           model,
           tools,
-        })
+        }
+        try {
+          await $.agent.register({ ...spec, ...engineFields(fields) } as typeof spec)
+        } catch (err) {
+          // Il motore rifiuta lo spec se un campo non passa il suo schema: il gemello resta, con i soli campi
+          // di base e la ragione nella descrizione, e i gemelli seguenti si registrano lo stesso.
+          const why = String(err instanceof Error ? err.message : err).slice(0, 300)
+          await $.agent.register({ ...spec, description: `${spec.description} ${ERR(`campi del frontmatter rifiutati dal motore e ignorati: ${why}`)}` })
+        }
       }
     }
     return next(e)
