@@ -571,6 +571,18 @@ test('a skill passes by exact name, by wildcard or as a project skill with @prog
   expect(skillAllowed('anything', [], local)).toBe(false)
 })
 
+test('an exclusion takes out what a wildcard or @progetto lets in, never a name written in full', () => {
+  const local = new Set(['notcurses-man', 'hindsight-notcursesruby'])
+  const patterns = ['trinity:linear', 'trinity:*', '@progetto', '!*hindsight*']
+  expect(skillAllowed('notcurses-man', patterns, local)).toBe(true)
+  expect(skillAllowed('hindsight-notcursesruby', patterns, local)).toBe(false)
+  expect(skillAllowed('trinity:hindsight', patterns, local)).toBe(false)
+  expect(skillAllowed('trinity:linear', [...patterns, '!trinity:linear'], local)).toBe(true)
+  expect(skillAllowed('trinity:hindsight', [...patterns, 'trinity:hindsight'], local)).toBe(true)
+  expect(skillAllowed('notcurses-man', ['@progetto', '!@progetto'], local)).toBe(false)
+  expect(skillAllowed('notcurses-man', ['!trinity:*'], local)).toBe(false)
+})
+
 test('a short name sent to the Skill tool resolves to the plugin skill it loads', () => {
   const known = ['trinity:mise', 'trinity:linear', 'other:linear', 'context7-mcp', 'context7:context7-mcp']
   expect(resolveSkill('mise', known)).toEqual(['trinity:mise'])

@@ -98,14 +98,13 @@ skills-allowed: trinity:linear, trinity:mise, context7*, @progetto
 ```
 
 - Entries are separated by commas; `[a, b]` and a YAML block list also work. An entry is an exact name, a pattern with `*` as a wildcard, or `@progetto`: every skill `$.command.list()` reports with `source: user`, i.e. the project's own (and `~/.claude/skills`, if any).
+- An entry starting with `!` takes out what a wildcard or `@progetto` lets in: `@progetto, !*hindsight*` keeps every project skill but those about Hindsight. A name written in full always stays.
 - An empty key means no skill at all.
 - The skills under `skills:` are always allowed: the engine preloads them without the Skill tool.
 - The subagent's listing keeps only the allowed skills. A `tool.call` hook on `Skill` refuses any other one, short names (`mise` for `trinity:mise`) included, since a skill left out of the listing still loads by name. The model reads the refusal along with the skills it may load.
 - Nothing changes for the main conversation, for any other agent type (general-purpose, Explore, teammates), or for an agent without the key. The filter is also skipped when `TRINITY_PLUGIN_DIR` is unset or the file cannot be read.
 - The file is read once per agent type per session, so an edit takes effect from the next session. Each type logs one line: `skills-allowed for <type>: N of M skills listed (…)`.
-- Limits:
-  - a project skill whose frontmatter `name:` differs from its directory is not matched by `@progetto`;
-  - there is no exclusion syntax, so `@progetto` brings every project skill.
+- Limit: a project skill whose frontmatter `name:` differs from its directory is not matched by `@progetto`.
 
 **The listing hook always answers the same way**, so the model's prompt cache holds: the engine asks once per attachment and keeps the answer for the process.
 

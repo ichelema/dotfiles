@@ -256,10 +256,13 @@ export function skillsAllowed(markdown: string): string[] | null {
 
 /**
  * Se una skill passa le voci di `skills-allowed`: nome esatto, `*` come jolly, `@progetto` per le
- * skill in `local` (quelle che `$.command.list()` dà con `source: 'user'`).
+ * skill in `local` (quelle che `$.command.list()` dà con `source: 'user'`). Una voce `!…` toglie ciò
+ * che entrerebbe con un jolly o con `@progetto` (`@progetto, !*hindsight*`); un nome scritto per
+ * intero vince sulle esclusioni, così le skill di `skills:` restano ammesse.
  */
 export function skillAllowed(name: string, patterns: readonly string[], local: ReadonlySet<string>): boolean {
-  return patterns.some((pattern) => {
+  if (patterns.includes(name)) return true
+  const matches = (pattern: string): boolean => {
     if (pattern === '@progetto') return local.has(name)
     if (!pattern.includes('*')) return pattern === name
     const source = pattern
@@ -267,7 +270,9 @@ export function skillAllowed(name: string, patterns: readonly string[], local: R
       .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))
       .join('.*')
     return new RegExp(`^${source}$`).test(name)
-  })
+  }
+  const excluded = patterns.some((pattern) => pattern.startsWith('!') && matches(pattern.slice(1)))
+  return !excluded && patterns.some((pattern) => !pattern.startsWith('!') && matches(pattern))
 }
 
 /**
