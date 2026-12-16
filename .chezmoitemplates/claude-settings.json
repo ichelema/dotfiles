@@ -195,7 +195,9 @@
     "prismantis@inline": true,
     "replay@inline": false,
     "filetree@claude-code-filetree": false,
-    "cache-tax@claude-code-mods": true
+    "cache-tax@claude-code-mods": true,
+    "cc-plugin-diff@builtin": false,
+    "cc-plugin-promos@builtin": false
   },
   "extraKnownMarketplaces": {
     "claude-code-filetree": {
@@ -251,7 +253,7 @@
       "gateExempt": "dataviz",
       "alwaysListed": "context7-mcp,trinity:linear,trinity:hindsight",
       "inject": "suggest",
-      "logDecisions": true,
+      "logDecisions": false,
       "neverSuggested": "trinity:dream,trinity:nota_del_giorno,trinity:promote,trinity:reflect,trinity:workflow:0_create-issue,trinity:workflow:1_create-worktree,trinity:workflow:2_work-issue,trinity:workflow:2_work-simplify,trinity:workflow:2_work-verify,trinity:workflow:3_independent-review,trinity:workflow:4_review-fix-loop,trinity:workflow:5_remove-worktree"
     } }{{ end }}
   }
