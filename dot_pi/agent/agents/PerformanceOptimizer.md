@@ -1,7 +1,7 @@
 ---
 name: PerformanceOptimizer
 description: "Specialista di analisi e ottimizzazione delle prestazioni. Usalo quando l'utente chiede di analizzare o migliorare le prestazioni di codice esistente (latenza, throughput, memoria): profila, individua i colli di bottiglia e applica ottimizzazioni misurate."
-tools: read, edit, bash, grep, find, ls
+tools: read, write, edit, bash, grep, find, ls
 prompt_mode: append
 ---
 
