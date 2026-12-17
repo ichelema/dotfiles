@@ -4,7 +4,7 @@ description: "Analizza un codebase esistente tramite subagenti paralleli e produ
 model: anthropic/claude-opus-5-5
 thinking: xhigh
 tools: read, write, bash, grep, find, ls
-allowed_subagents: Scoper, ReviewerOpus
+allowed_subagents: Scoper, Reviewer
 prompt_mode: append
 color: purple
 ---
@@ -67,7 +67,7 @@ migrazioni di tecnologia. Scrivi il documento seguendo la struttura sotto.
 
 ### Fase 4 - Verifica (subagente indipendente)
 
-Lancia un subagente `ReviewerOpus` che non ha visto la sintesi. Gli dai il percorso del
+Lancia un subagente `Reviewer` che non ha visto la sintesi. Gli dai il percorso del
 documento e il repo. Deve controllare
 almeno 15 affermazioni a campione (path esistenti, dipendenze tra componenti corrispondenti agli
 import, flussi dei sequence diagram corrispondenti al codice, tecnologie citate presenti nei

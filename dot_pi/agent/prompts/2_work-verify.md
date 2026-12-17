@@ -1,6 +1,6 @@
 ---
 description: "Facoltativo: verifica end-to-end che il codice della PR di una o più issue Linear funzioni, eseguendo l'app e osservandone il comportamento; da usare prima della review"
-argument-hint: "<issue-id...> <model>"
+argument-hint: "<issue-id...>"
 ---
 
 <!-- pi:cmd /2_work-verify $ARGUMENTS -->
@@ -18,19 +18,13 @@ corregge niente: osserva e riporta.
   un test unitario scritto da te, e l'app non ha mai girato. Chi chiama quella funzione finisce in
   una CLI, in un socket o in una finestra: vai lì.
 
-Il modello qui serve solo a identificare il worktree corretto, non a scegliere il modello di
-esecuzione.
-
 ## Validazione degli argomenti
 
-Dividi `$ARGUMENTS` in token separati da spazi:
+Dividi `$ARGUMENTS` in token separati da spazi: sono gli issue ID (almeno uno), nella forma
+`<TEAM>-<numero>` (es. `ICH-72`). Se non c'è nessun token o un token non ha quella forma, fermati e
+mostra:
 
-- l'ultimo token è il modello;
-- i token precedenti sono gli issue ID (almeno uno).
-
-Se i token sono meno di 2, fermati e mostra:
-
-`/2_work-verify <issue-id...> <model>`
+`/2_work-verify <issue-id...>`
 
 ## Localizzazione del worktree e della PR
 
@@ -54,14 +48,28 @@ verificheresti codice diverso da quello della PR. Dalla PR ricavi la base `<base
 e la dichiarazione, cioè cosa la PR dice di fare (titolo e corpo). Se `gh` non risponde, usa come
 base il branch di default, ricavato come in `/2_work-issue` («Pull Request»).
 
-Quando un comando deve girare dentro il worktree scrivi `cd "<wt-path>" && <comando>` nello stesso
-comando: in pi ogni comando parte in una shell nuova. Quando restituisci il controllo ferma i
-processi in background avviati nel worktree, come in `/2_work-issue` («Comandi dentro il worktree»).
+### Entrata e permanenza nel worktree
+
+In pi la sessione non entra mai nel worktree: ogni comando parte in una shell nuova. Quando un
+comando deve girare dentro il worktree **già esistente** scrivi `cd "<wt-path>" && <comando>` nello
+stesso comando, oppure usa `git -C "<wt-path>"`, come in `/2_work-issue` («Comandi dentro il
+worktree»). Non creare altri worktree e non cambiare branch.
+
+Prima di lasciare un'esecuzione definitivamente interrotta, arresta i processi avviati e pulisci le
+risorse temporanee che puoi rimuovere in sicurezza.
+
+### Uscita dal worktree
+
+In pi non c'è un'uscita da fare. Quando il lavoro di questo comando è davvero concluso, **dopo**
+l'eventuale salvataggio della ricetta e il relativo commit/push, ferma i processi in background
+avviati nel worktree, come in `/2_work-issue` («Comandi dentro il worktree»).
+
+Non eliminare il worktree: branch, file e directory restano intatti.
 
 Non modificare, creare o cancellare file nel worktree e non fare commit, salvo il salvataggio della
 ricetta descritto nel report. File di appoggio, log e catture vanno in una cartella temporanea fuori
-dal worktree, sotto `~/.pi/agent/tmp/` (`mktemp -d "$HOME/.pi/agent/tmp/verify.XXXXXX"`):
-la permission policy di pi lascia cancellare solo lì. Per cancellarla usa un comando a sé con il
+dal worktree, sotto `$HOME/.pi/agent/tmp/` (`mktemp -d "$HOME/.pi/agent/tmp/verify.XXXXXX"`): la
+permission policy di pi lascia cancellare solo lì. Per cancellarla usa un comando a sé con il
 percorso stampato da `mktemp` scritto per esteso, `rm -rf "$HOME/.pi/agent/tmp/verify.<suffisso>"`:
 niente variabili oltre a `$HOME`, niente `~`, niente glob.
 
@@ -72,8 +80,9 @@ git -C "<wt-path>" log --oneline "origin/<base>"..HEAD
 git -C "<wt-path>" diff "origin/<base>"...HEAD --stat
 ```
 
-Indica quanti commit contiene la PR. Il diff è la verità; la descrizione della PR è una
-dichiarazione sul diff. Leggili entrambi: se non coincidono, è un'osservazione da riportare.
+Guarda quanti commit contiene la PR. Il diff è la verità; la descrizione della PR è una
+dichiarazione sul diff. Leggili entrambi: se non coincidono in modo sostanziale, è un problema da
+riportare nella tabella.
 
 ## 2. Superficie
 
@@ -99,8 +108,7 @@ test.
 
 Cerca prima le skill del progetto, alla radice di `<wt-path>` e nelle directory toccate dal diff:
 `verifier-*`, `run-*` e `verify/` sotto `.claude/skills/`, `.pi/skills/` e `.agents/skills/`. Usa
-quella che
-corrisponde alla superficie. Una skill che fallisce per motivi estranei alla modifica non è un
+quella che corrisponde alla superficie. Una skill che fallisce per motivi estranei alla modifica non è un
 `FAIL` della modifica: segnalalo.
 
 Senza skill, parti da README, `mise.toml`, `package.json` o `Makefile`, con un limite di circa 15
@@ -119,7 +127,7 @@ giro di CI, non una verifica. Trova un passo che arriva alla superficie oppure d
 Passa dall'interfaccia reale, end-to-end: se gli utenti cliccano bottoni, clicca bottoni.
 
 Isola lo stato che condividi con l'host: sessione tmux dedicata (`tmux -L <nome>`), porte libere,
-cartelle temporanee sotto `~/.pi/agent/tmp/`.
+cartelle temporanee sotto `$HOME/.pi/agent/tmp/`.
 
 Se la modifica tocca codice che cancella, pubblica, invia o scrive fuori dal workspace e non c'è un
 dry-run o un bersaglio sicuro, non eseguirlo dal vivo: verifica quello che puoi intorno e scrivi
@@ -140,42 +148,63 @@ modifica, scegliendo quelli che la modifica suggerisce:
 - stato e persistenza: due volte di seguito, con stato vecchio sotto, in due sessioni insieme;
 - dintorni: cosa c'è vicino, cosa ti è sembrato strano mentre confermavi.
 
-Fai almeno una prova. Anche una prova che regge è un passo da riportare.
+Se la superficie è raggiungibile, fai almeno una prova ai bordi.
+Contala nel report anche se il comportamento osservato è corretto.
 
 ## 6. Cattura e pulizia
 
 Cattura output, risposte, screenshot e contenuto del pannello: la prova è la cattura, non la
 memoria. Un comportamento inatteso non si aggira: catturalo e decidi se dipende dalla modifica o
-dall'ambiente. Un guasto non collegato alla modifica è comunque un'osservazione.
+dall'ambiente. Un guasto non collegato alla modifica entra nei Problemi solo se è `CRITICO`.
 
 Alla fine ferma i processi che hai avviato (server, sessioni tmux), cancella le cartelle temporanee
 e controlla che `git -C "<wt-path>" status --short` sia vuoto.
 
 ## Report finale
 
-```
-## Verifica: <in una riga, cosa cambia>
+Il report lo legge una persona che deve capire in pochi secondi se la modifica funziona e cosa
+fare. Mostra solo ciò che non va: le prove riuscite si contano, non si elencano.
 
-**Verdetto:** PASS | FAIL | BLOCKED | SKIP
-**Dichiarazione:** <cosa deve fare la modifica, dal diff e dalla PR; eventuali discrepanze>
-**Metodo:** <skill usata o avvio da zero; cosa hai avviato>
+**Prima riga**: il verdetto in grassetto e una frase. Niente prima del verdetto, né il metodo né
+la skill usata.
 
-### Passi
-1. ✅/❌/⚠️/🔍 <cosa hai fatto all'app in esecuzione> → <cosa hai osservato>
-   <prova: output dell'app, risposta, contenuto del pannello, screenshot>
+- `PASS` — quale comportamento hai verificato sull'app in esecuzione.
+- `FAIL` — il problema più grave: cosa ti aspettavi e cosa è successo invece.
+- `BLOCKED` — dove ti sei fermato e cosa serve per riprovare.
+- `SKIP` — perché non c'è una superficie da eseguire. Basta questa riga.
 
-### Osservazioni
-<attriti, sorprese, errori poco chiari, discrepanze tra PR e diff, guasti preesistenti; in testa,
-con ⚠️, quelle per cui vale la pena interrompere chi legge; una riga per ogni prova 🔍, anche se
-ha retto>
+**Seconda riga**, se hai provato l'app: `<n> prove, <k> ok, <m> con problemi` e il metodo in poche
+parole (skill di progetto o avvio da zero). Build, installazione, checkout, test e typecheck non
+sono prove dell'app e non entrano nel conteggio.
 
-### Ricetta
-<solo se hai avviato l'app senza skill di progetto: comandi di build e avvio, flussi, trappole>
-```
+**Problemi**, solo con `FAIL`: una riga per prova con un problema, prima i `CRITICO`.
 
-Build, installazione e checkout sono preparazione, non passi; test e typecheck non stanno nei
-passi. 🔍 segna una prova ai bordi: almeno una. Metti nel report le prove che contano (pannelli
-catturati, risposte): un path da solo serve solo se chi legge vede il tuo filesystem.
+| # | Gravità | Problema | Prova |
+| --- | --- | --- | --- |
+| 1 | `CRITICO` | Cosa non va, in una frase | Azione → risultato osservato, in breve |
+
+- `CRITICO`: la dichiarazione principale della issue non è rispettata, oppure la modifica rompe
+  qualcosa che prima funzionava, causa un crash, una perdita di dati o un problema di sicurezza.
+- `FALLITO`: comportamento diverso dall'atteso senza quelle conseguenze. Un difetto che c'era già
+  prima della modifica entra solo se la modifica lo tocca o lo rende più visibile: scrivi «già sul
+  branch base» nel Problema.
+
+Ogni cella sta su una riga: niente confronti lunghi, né byte, conteggi o valori che non servono a
+capire il problema. Se un problema ha bisogno della cattura grezza (per esempio un output
+ambiguo), mettila sotto la tabella in un blocco di codice, al massimo una decina di righe per
+problema, invece di dare solo un path locale.
+
+Le prove riuscite e i casi limite corretti non vanno né nella tabella né altrove: bastano nel
+conteggio della seconda riga.
+
+**Non verificato**: una riga con ciò che non hai potuto provare e il motivo (per esempio nessun
+display), solo se c'è.
+
+**Ricetta**: solo se hai avviato l'app senza skill di progetto: comandi di build e avvio, flussi
+provati e trappole da evitare.
+
+Nient'altro: niente osservazioni generiche e niente proposte di correzione con alternative tra
+cui scegliere. Questo comando osserva, non corregge.
 
 Verdetti:
 
@@ -196,6 +225,25 @@ Se hai scritto una ricetta, chiedi all'utente se salvarla: con un sì, scrivila 
 PR, così le prossime verifiche partono da lì. Senza risposta (sessione headless o subagente) non
 salvarla.
 
-Prossimo passo: con `PASS` o `SKIP`, `/3_independent-review <issue-id...> <model>`
-oppure `/4_review-fix-loop <issue-id...> <model>`; con `FAIL`, correggi prima della
-review; con `BLOCKED`, sistema l'ambiente o la ricetta e rilancia.
+Dopo la decisione sulla ricetta e ogni eventuale commit/push, verifica di nuovo lo stato Git e
+applica la sezione «Uscita dal worktree».
+
+Chiudi il report con il **Prossimo passo**: con `PASS` o `SKIP`, i due comandi di review qui sotto;
+con `FAIL`, correggi prima della review, partendo dal problema #1; con `BLOCKED`, sistema
+l'ambiente o la ricetta e rilancia. Scrivi ogni comando in un blocco di codice `text` a sé, con gli
+argomenti effettivi: solo un blocco di codice ha il pulsante per copiare, e un blocco con più
+comandi li copierebbe tutti insieme.
+
+Review singola:
+
+```text
+/3_independent-review <issue-id...> model=fable-xhigh verify=sol-high
+```
+
+oppure in loop:
+
+```text
+/4_review-fix-loop <issue-id...>
+```
+
+Se devi chiedere se salvare la ricetta, la domanda è l'ultima riga.

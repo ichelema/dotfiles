@@ -46,14 +46,14 @@ Determina, a partire dalla descrizione:
 Recupera i valori validi dal workspace via
 `~/.pi/agent/skills/linear/scripts/linear.py query`, mai a memoria:
 
-| Campo          | Query GraphQL                   |
-| -------------- | ------------------------------- |
-| Progetti       | `projects`                      |
-| Stati          | `workflowStates`                |
-| Label          | `issueLabels`                   |
-| Team           | `teams`                         |
-| Assegnatari    | `users`                         |
-| Scala estimate | `teams` (campo `estimateScale`) |
+| Campo          | Query GraphQL                         |
+| -------------- | ------------------------------------- |
+| Progetti       | `projects`                            |
+| Stati          | `workflowStates`                      |
+| Label          | `issueLabels`                         |
+| Team           | `teams`                               |
+| Assegnatari    | `users`                               |
+| Scala estimate | `teams` (campo `issueEstimationType`) |
 
 Stati e label sono configurabili per workspace e per team: gli elenchi di un progetto non valgono
 per un altro, e proporre un valore inesistente fa fallire la creazione o la fa passare con un campo
@@ -110,21 +110,29 @@ controllabile da nessuno.
 
 ## Estimate
 
-La scala è configurata per team in Linear (lineare, fibonacci, t-shirt, ecc.) — non è fissa come la
-priorità. Recuperala con una query su `teams` (campo `estimateScale`) per conoscere la scala attiva
-e i valori ammessi. Se il team non ha l'estimation attiva, salta il campo.
+La scala è configurata per team in Linear — non è fissa come la priorità. Leggila con una query su
+`teams`, campi `issueEstimationType`, `issueEstimationExtended` e `issueEstimationAllowZero`.
+L'API dà il tipo della scala, non l'elenco dei valori:
+
+- `notUsed`: il team non usa le stime. Salta il campo.
+- `tShirt`: le taglie valgono XS 1, S 2, M 3, L 5, XL 8; con `issueEstimationExtended` anche
+  XXL 13 e XXXL 21. Mostra la taglia all'utente e passa il numero.
+- `exponential`, `fibonacci`, `linear`: chiedi all'utente i valori della scala.
+
+Con `issueEstimationAllowZero` vale anche 0.
 
 Passa il valore numerico a `issueCreate` nel campo `estimate`.
 
 ## Dipendenze
 
-Se la issue dipende da altre issue Linear, usa il campo `blockedBy` di `issueCreate` passando gli
-identificativi delle issue bloccanti (es. `["ICH-42", "ICH-55"]`).
+Una dipendenza è una relazione tra due issue, e si crea dopo la issue. Per ogni issue bloccante usa
+la mutation `issueRelationCreate`: `type` è `blocks`, `issueId` è la issue bloccante,
+`relatedIssueId` è la issue nuova. I due campi accettano l'identificativo (es. `ICH-42`).
 
-Non inventare identificativi: verifica che le issue referenziate esistano con
+Non inventare identificativi: verifica che le issue bloccanti esistano con
 `~/.pi/agent/skills/linear/scripts/linear.py query` (query `issue(id:)` o
-`issues(filter:)`) prima di aggiungerle come dipendenza. Un ID inventato non fallisce in modo
-rumoroso: crea silenziosamente un collegamento sbagliato o nessun collegamento.
+`issues(filter:)`) prima di creare la relazione. Un identificativo sbagliato ma esistente crea in
+silenzio un collegamento sbagliato.
 
 ## Presentare le opzioni
 
@@ -148,12 +156,29 @@ delle query.
 
 ## Lingua
 
-Titolo, descrizione ed eventuali commenti seguono la **lingua del progetto Linear** scelto:
-italiano per default, inglese se il progetto ha la label di progetto `lang:en` (vedi la sezione
-"Lingua" della skill `linear`). Seleziona `labels { nodes { name } }` nella query `projects`.
+Titolo, descrizione ed eventuali commenti seguono la **lingua delle issue** del progetto Linear
+scelto, data dalla label di progetto `lang:<xx>`: italiano per default, inglese con `lang:en` (vedi
+la sezione "Lingua" della skill `linear`). La label `git:<xx>` decide solo commit e PR, non la
+issue. Seleziona `labels { nodes { name } }` nella query `projects`.
 
 Domande, riepiloghi e output a schermo restano **in italiano**. Fa eccezione la descrizione mostrata
-in conferma, che va esibita nella sua forma definitiva nella lingua del progetto.
+in conferma, che va esibita nella sua forma definitiva nella lingua delle issue.
+
+## Requisiti in conflitto
+
+Prima della conferma metti ogni criterio di accettazione contro gli altri, contro i requisiti del
+progetto che la issue tocca (la specifica del progetto, `AGENTS.md` o `CLAUDE.md` del progetto, le
+decisioni già prese) e contro le protezioni degli strumenti che il lavoro usa (un blocco sulle
+cancellazioni grandi, un lock, un limite, un controllo di integrità). Cerca un caso concreto in cui
+due regole chiedono cose opposte: per esempio «propaga le cancellazioni» e un blocco che ferma la
+cancellazione di un file di primo livello. Leggi i documenti che servono a questo controllo: è
+lettura, non lavoro sul codice.
+
+Per ogni conflitto chiedi all'utente quale regola vince: scrivi la domanda in chat, con le opzioni
+numerate, e aspetta la risposta. Ogni opzione mostra il suo caso peggiore, cioè l'input o la
+sequenza di eventi in cui fa più danni. Scrivi la risposta come criterio di accettazione, con il
+caso che la mette alla prova: così il piano di `/2_work-issue` e la review la trovano nella issue.
+Senza conflitti non aggiungere niente.
 
 ## Conferma
 
@@ -168,8 +193,8 @@ Prima di creare la issue mostra:
 - Labels
 - Parent
 - Blocked by
-- Lingua (italiano / inglese, dal progetto)
-- Description (corpo completo, nella lingua del progetto)
+- Lingua delle issue (italiano / inglese, dalla label `lang:` del progetto)
+- Description (corpo completo, nella lingua delle issue)
 
 Chiedi conferma esplicita. Solo dopo la conferma crea la issue con la mutation `issueCreate` via
 `~/.pi/agent/skills/linear/scripts/linear.py mutation` (per aggiornare un'issue esistente
@@ -179,15 +204,18 @@ usa invece `issueUpdate` con l'`id`).
 
 Rileggi la issue creata con `~/.pi/agent/skills/linear/scripts/linear.py query`
 (`issue(id:)`) e verifica che i campi salvati corrispondano a quelli confermati. Un valore rifiutato
-da Linear non produce sempre un errore: può semplicemente restare vuoto.
+da Linear non produce sempre un errore: può semplicemente restare vuoto. Per le dipendenze seleziona
+`inverseRelations`: ogni issue bloccante compare lì, nel campo `issue` di una relazione con `type`
+`blocks`.
 
-Alla fine stampa esclusivamente questa tabella, sostituendo i segnaposto con i valori effettivi:
+Alla fine stampa esclusivamente questa tabella, sostituendo i segnaposto con i valori effettivi,
+seguita dal prossimo passo:
 
 ```
 ┌────────────────────────┬──────────────────────────────────────────────────────────┐
 │         Campo          │                          Valore                          │
 ├────────────────────────┼──────────────────────────────────────────────────────────┤
-│ Issue ID               │ <issue-id>                                               │
+│ Issue ID               │ [<issue-id>](<url>)                                      │
 ├────────────────────────┼──────────────────────────────────────────────────────────┤
 │ Title                  │ <titolo>                                                 │
 ├────────────────────────┼──────────────────────────────────────────────────────────┤
@@ -204,13 +232,19 @@ Alla fine stampa esclusivamente questa tabella, sostituendo i segnaposto con i v
 │ Labels                 │ <label o "nessuna">                                      │
 ├────────────────────────┼──────────────────────────────────────────────────────────┤
 │ Blocked by             │ <issue bloccanti o "nessuna">                            │
-├────────────────────────┼──────────────────────────────────────────────────────────┤
-│ URL                    │ <url>                                                    │
-├────────────────────────┼──────────────────────────────────────────────────────────┤
-│ Prossimo passo         │ /1_create-worktree <default-branch> <issue-id...> <model> │
 └────────────────────────┴──────────────────────────────────────────────────────────┘
 ```
 
 Nell'output scrivila come tabella markdown a due colonne (`| Campo | Valore |`), non con i caratteri
 di disegno del riquadro: fuori da un blocco di codice il renderer unisce le righe `│` in un
 paragrafo e le manda a capo. Il riquadro sopra indica solo campi e ordine.
+
+Dopo la tabella scrivi il prossimo passo in un blocco di codice `text` a sé, con gli argomenti
+effettivi: solo un blocco di codice ha il pulsante per copiare il comando, una cella della tabella
+no.
+
+Prossimo passo:
+
+```text
+/1_create-worktree <default-branch> <issue-id...>
+```

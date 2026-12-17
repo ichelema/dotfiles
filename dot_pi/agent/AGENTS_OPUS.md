@@ -60,10 +60,12 @@ per te sintesi e decisioni.
   `Scoper`; verifica a campione il suo report.
 - Analisi o ottimizzazione delle prestazioni chiesta dall'utente (latenza,
   throughput, memoria, con misure prima e dopo) → `PerformanceOptimizer`.
-- `DeepSeek` è il gemello di `DeepReasoner` su un altro modello; `Reviewer` e
-  `ReviewerSoft` sono i gemelli di `ReviewerOpus`. Usali solo quando il prompt
-  template o l'utente lo chiede (secondo parere, review indipendente su un
-  altro modello). Mai in automatico.
+- `DeepSeek` è il gemello di `DeepReasoner` su un altro modello. Usalo solo
+  quando il prompt template o l'utente lo chiede (secondo parere). Mai in
+  automatico.
+- Review avversaria di un changeset → `Reviewer`, solo quando il prompt
+  template o l'utente lo chiede. Il modello si passa a ogni lancio con `model`
+  e `thinking`; senza, gira su Opus.
 
 ### Handoff
 

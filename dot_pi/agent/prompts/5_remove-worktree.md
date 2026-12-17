@@ -6,7 +6,7 @@ argument-hint: "<worktree-name>"
 <!-- pi:cmd /5_remove-worktree $ARGUMENTS -->
 
 Rimuovi il worktree `$1` (directory sotto `.pi/worktrees/`, es.
-`review+ICH-73-sol-gpt` o `ich-73-verifica-fattibilita-5df44e`) e il branch che vi è
+`review+ICH-73-gpt` o `ich-73-verifica-fattibilita-5df44e`) e il branch che vi è
 agganciato, poi fai pulizia. Funziona sia su Windows/MSYS2 sia su Linux: i comandi sono Bash puro e
 portabile; i passi solo-Windows sono marcati.
 
@@ -19,61 +19,92 @@ Se il nome del worktree manca, fermati e mostra:
 Accetta anche un path assoluto: in quel caso usalo com'è. Altrimenti il worktree è
 `<repo-root>/.pi/worktrees/$1`.
 
-## Da dove lanciare i comandi (obbligatorio)
+## Contesto della sessione e directory di esecuzione (obbligatorio)
 
-Lavora dal **worktree principale** del repository, MAI dall'interno del worktree da rimuovere.
-Determina la root con:
+Ricava il repository principale senza assumere che la directory corrente sia già la root:
 
 ```bash
-git rev-parse --path-format=absolute --git-common-dir   # <repo-root>/.git
+git rev-parse --path-format=absolute --git-common-dir   # normalmente <repo-root>/.git
 ```
 
-`<repo-root>` è quel valore senza il suffisso `/.git`. Se la sessione di pi è
-stata avviata dentro il worktree da rimuovere (`git rev-parse --show-toplevel` = path del worktree,
-confronta i due path dopo `cygpath -m`), fermati e chiedi all'utente di rilanciare pi dalla root:
-in pi ogni comando parte dalla directory della sessione e un `cd` non la cambia. Su Windows git non
-cancella una directory che fa da cwd a un processo (`Device or resource busy`, vedi più sotto), e
-senza quella directory pi non può più eseguire comandi.
+`<repo-root>` è il percorso restituito senza il suffisso `/.git`. Se il comando non restituisce
+il percorso atteso, fermati e identifica correttamente il repository: non ricostruire path a caso.
 
-**Windows/MSYS2, drive `subst`.** Se `git worktree list` mostra il worktree con una lettera di drive
-diversa da quella della tua cwd (es. entry `E:/AI/...` ma cwd `/d/AI/...`, con `E:` alias `subst` di
-`D:`), lavora dalla root vista con la **stessa lettera dell'entry**, premettendo il `cd` a ogni
-comando (`cd /e/AI/Claude/Trinity && <comando>`): git confronta i path testualmente e non risolve i
-`subst`.
+**Prima di eliminare qualsiasi worktree**, identifica `<wt-path>` usando l'entry esatta di
+`git -C "<repo-root>" worktree list --porcelain` (vedi sezione seguente). In pi ogni comando parte
+in una shell nuova, dalla directory della sessione, e un `cd` non la cambia: la sessione di pi è
+dentro `<wt-path>` solo se è stata avviata lì. Verifica con `pwd -P` che la directory della
+sessione non sia dentro `<wt-path>`. Se lo è, o non puoi verificarlo, **non tentare di cancellare
+il worktree attivo**: fermati e chiedi di uscire dalla sessione o riaprire pi dal repository
+principale.
+
+Terminali, editor, server o altri processi possono avere ancora quel worktree come cwd: controlla
+e termina **solo i processi avviati da questo workflow** prima di rimuoverlo. Non terminare
+processi altrui automaticamente.
+
+Esegui tutti i comandi Git successivi sul repository principale con `git -C "<repo-root>" ...`,
+indipendentemente dalla cwd corrente. Usa il path `<wt-path>` esatto per le operazioni sul worktree.
+Su Windows/MSYS2 conserva la stessa forma di path e lettera di drive mostrata dall'entry Git
+(anche in presenza di drive `subst`); non forzare conversioni o `cd` su drive diversi.
 
 ## Ispezione prima di toccare qualcosa
 
 ```bash
-git fetch --prune origin
-git worktree list --porcelain
+git -C "<repo-root>" fetch --prune origin
+git -C "<repo-root>" worktree list --porcelain
 ```
 
+Non procedere se il bersaglio è il worktree principale o se il path non coincide con il nome/path richiesto.
 Dalla entry del worktree ricava `<wt-path>` (riga `worktree ...`, usalo poi ESATTAMENTE così com'è
 stampato) e `<branch>` (riga `branch refs/heads/...`). Se la entry ha `detached` al posto di
 `branch` (worktree di review di `/3_independent-review` o `/4_review-fix-loop`), non c'è branch:
-salta i controlli sul branch e il passo 4; resta obbligatorio `status --short` vuoto. Se non c'è
+salta i controlli sul branch, il default branch e i passi 3 e 4; resta obbligatorio
+`status --short` vuoto. Se non c'è
 nessuna entry per `$1` ma la directory esiste, vedi "Directory orfana" più sotto.
 
-Default branch senza `gh` (che nella shell dell'agente può non essere loggato):
+Solo per un worktree con branch, determina il default branch senza `gh` (che nella shell dell'agente può non essere loggato):
 
 ```bash
-git symbolic-ref -q --short refs/remotes/origin/HEAD || git remote show origin | sed -n 's/.*HEAD branch: /origin\//p'
+git -C "<repo-root>" symbolic-ref -q --short refs/remotes/origin/HEAD || git -C "<repo-root>" remote show origin | sed -n 's/.*HEAD branch: /origin\//p'
 ```
 
-Poi, sul worktree e sul branch:
+Controlla sempre lo stato del worktree:
 
 ```bash
 git -C "<wt-path>" status --short              # deve essere vuoto
-git log --oneline <default>..<branch>            # commit NON ancora sul default (deve essere vuoto)
-git merge-base --is-ancestor <branch> <default> && echo MERGED || echo UNMERGED
-git ls-remote --heads origin <branch>            # vuoto = GitHub ha già cancellato il branch remoto
+git -C "<wt-path>" ls-files --others --ignored --exclude-standard --directory
 ```
 
-Fermati e chiedi conferma esplicita se: `status` non è vuoto, ci sono commit unici, il branch è
-UNMERGED, oppure il branch remoto esiste ancora. Non usare mai `--force`/`-D` senza quel sì.
+**Solo se non è detached**, esegui i controlli sul branch:
 
-Prima di procedere mostra i bersagli esatti: `<wt-path>`, `<branch>` con ultimo commit, stato
-merged/unmerged, presenza del branch remoto.
+```bash
+git -C "<repo-root>" log --oneline <default>..<branch>            # commit NON ancora sul default (deve essere vuoto)
+git -C "<repo-root>" merge-base --is-ancestor <branch> <default> && echo MERGED || echo UNMERGED
+git -C "<repo-root>" ls-remote --heads origin "refs/heads/<branch>"
+```
+
+`git worktree remove` cancella i file ignorati anche senza `--force`. Scarta senza chiedere quelli
+rigenerabili:
+
+- cache di editor e tool (`.ruby-lsp/`, `.idea/`, `.vscode/`, `__pycache__/`, `.pytest_cache/`);
+- dipendenze (`node_modules/`, `vendor/bundle/`, `.venv/`);
+- output di build (`dist/`, `build/`, `target/`, `coverage/`);
+- lockfile ignorati di proposito (`Gemfile.lock`, `package-lock.json`, `bun.lock` e simili);
+- log e file temporanei (`*.log`, `tmp/`).
+
+Elencali nel report finale. Ogni altro file ignorato può essere dell'utente e non rigenerarsi (es.
+`.env*`, chiavi o credenziali, `settings.local.json`, `*.db`, `*.sqlite`, note): nel dubbio
+trattalo così.
+
+Fermati e chiedi conferma esplicita se: ci sono file ignorati non rigenerabili da salvare o
+scartare, `status` non è vuoto, ci sono commit unici, il branch è
+UNMERGED. La sola presenza del remoto non richiede conferma. Conserva lo SHA
+remoto esatto letto sopra per il passo 4 (output vuoto con successo = assente).
+Non usare `--force`/`-D` senza conferma.
+
+Prima di procedere mostra i bersagli esatti: `<wt-path>` e, per un worktree non detached,
+`<branch>` con ultimo commit, stato merged/unmerged e presenza del branch remoto. Per un worktree
+detached indica il commit HEAD e che nessun branch verrà eliminato.
 
 ## Rimozione
 
@@ -103,26 +134,36 @@ al primo colpo.
 
 ### 2. Rimuovi il worktree
 
+Prima di chiamare Git, ripeti il controllo: la sessione di pi e i processi avviati dal workflow
+non devono avere `<wt-path>` come directory corrente. La conferma all'eliminazione di modifiche
+non autorizza a cancellare un worktree ancora attivo.
+
+Per un worktree di review esegui prima `chmod -R u+rwx "$HOME/.pi/agent/tmp/<nome>"`, se la
+cartella esiste: è la cartella di appoggio della review, che in pi sta fuori dal worktree, con
+`<nome>` = nome della directory del worktree. La cancella chi ha lanciato il reviewer, dopo la
+rimozione.
+
 ```bash
-git worktree remove "<wt-path>"
+git -C "<repo-root>" worktree remove "<wt-path>"
 ```
 
 Solo se `status` non era vuoto E l'utente ha confermato di scartare le modifiche:
-`git worktree remove --force "<wt-path>"`.
+`git -C "<repo-root>" worktree remove --force "<wt-path>"`.
 
-**Non usare `git worktree prune`** né come scorciatoia né come passo di routine: su Windows/MSYS2
+**Non usare `git -C "<repo-root>" worktree prune`** né come scorciatoia né come passo di routine: su Windows/MSYS2
 con path `D:/...` nelle entry ha già cancellato worktree e branch estranei (li considera
-"mancanti"). `git worktree remove` toglie già la sua entry. Per sola diagnosi è ammesso
-`git worktree prune --dry-run`.
+"mancanti"). `git -C "<repo-root>" worktree remove` toglie già la sua entry. Per sola diagnosi è ammesso
+`git -C "<repo-root>" worktree prune --dry-run`.
 
 **Windows: `error: failed to delete '...': Device or resource busy`.** Git ha già deregistrato il
-worktree (verifica: sparisce da `git worktree list`) ma la directory è ancora aperta da un processo
-(sessione di pi, terminale, editor). Non ripetere il comando. Resta da cancellare la sola
-directory, con `rm -rf "<wt-path>"`, dopo aver chiuso chi la tiene: la permission policy di pi
-blocca `rm -r` fuori da `~/.pi/agent/tmp` e non va aggirata, quindi mostra il comando all'utente,
-che lo esegue a mano.
+worktree (verifica: sparisce da `git -C "<repo-root>" worktree list`) ma la directory è ancora aperta da un processo
+(sessione di pi, terminale, editor). Non ripetere il comando: chiudi chi la tiene, verifica che Git non registri più quel worktree
+e controlla che il path sia esattamente quello atteso sotto `.pi/worktrees/`. Soltanto dopo resta
+da cancellare la directory residua con `rm -rf "<wt-path>"`: la permission policy di pi blocca
+`rm -r` fuori da `$HOME/.pi/agent/tmp` e non va aggirata, quindi mostra il comando all'utente, che
+lo esegue a mano. Se non puoi confermare queste condizioni, fermati senza mostrare `rm -rf`.
 
-### 3. Allinea il default branch locale
+### 3. Allinea il default branch locale (solo worktree con branch)
 
 Il merge è avvenuto su GitHub, quindi il default branch locale è indietro rispetto a `<default>`,
 appena aggiornato dal `fetch`. Portalo avanti, solo in fast-forward:
@@ -140,31 +181,51 @@ branch, non fare checkout: salta il passo e segnalalo nella tabella finale. Se `
 fallisce (storia divergente o modifiche locali che verrebbero sovrascritte), non forzare: mostra
 l'errore e prosegui.
 
-### 4. Elimina il branch
+### 4. Elimina il branch (solo worktree con branch)
 
 ```bash
-git branch -d <branch>
+git -C "<repo-root>" branch -d <branch>
 ```
 
 `-d` rifiuta un branch non mergiato: è la rete di sicurezza voluta. `-D` solo dopo conferma
-esplicita dell'utente. Il branch remoto, se esiste ancora ed è mergiato
-(`git merge-base --is-ancestor <branch> <default>`), si elimina solo su richiesta esplicita con
-`git push origin --delete <branch>`.
+esplicita dell'utente.
 
-## Directory orfana (nessuna entry in `git worktree list`)
+Il lancio manuale dello step autorizza, senza seconda domanda, a eliminare da
+`origin` solo il branch di implementazione del worktree richiesto. Non vale
+per chiamate interne, worktree detached o directory orfane. Non eliminare mai
+il default branch. Se il branch locale non risultava mergiato, conserva il remoto.
 
-Succede dopo un `remove` andato a metà (vedi "resource busy"). La cartella non è più un worktree e
-va cancellata con `rm -rf "<repo-root>/.pi/worktrees/$1"`: la permission policy di pi blocca `rm -r`
-fuori da `~/.pi/agent/tmp` e non va aggirata, quindi mostra il comando all'utente, che lo esegue a
-mano. Prima controlla che dentro non ci siano
+Usa lo SHA remoto rilevato nell'ispezione iniziale, senza ricalcolarlo.
+Se era assente, non fare nulla. Prima del push verifica il default corrente
+con `git ls-remote --symref origin HEAD`: deve identificare un branch diverso
+dal bersaglio e il suo SHA deve coincidere con il default aggiornato dal fetch.
+Verifica che `git merge-base --is-ancestor "<sha-remoto>" "<sha-default>"`
+riesca. Se un controllo fallisce o un dato manca, mantieni il remoto.
+Altrimenti esegui dalla root del repository:
+
+```bash
+git push --force-with-lease="refs/heads/<branch>:<sha-remoto>" \
+  origin ":refs/heads/<branch>"
+```
+
+Se il lease o il server rifiuta il push, segnala il motivo e non ritentare.
+
+## Directory orfana (nessuna entry in `git -C "<repo-root>" worktree list`)
+
+Succede dopo un `remove` andato a metà (vedi "resource busy"). La cartella non è più un worktree:
+`rm -rf "<wt-path>"` **solo dopo aver verificato che `<wt-path>` sia sotto
+`<repo-root>/.pi/worktrees/`, non sia il repository principale e non sia la cwd di alcuna
+sessione o processo noto**. La permission policy di pi blocca `rm -r` fuori da
+`$HOME/.pi/agent/tmp` e non va aggirata: mostra il comando all'utente, che lo esegue a mano. Prima
+controlla che dentro non ci siano
 file da salvare (`ls -la`; con il file `.git` presente puoi provare `git -C <dir> status --short`,
 ma se punta a un gitdir già rimosso fallirà: in quel caso confronta a mano). Niente `prune`.
 
 ## Verifica finale
 
 ```bash
-git worktree list
-git branch --list
+git -C "<repo-root>" worktree list
+git -C "<repo-root>" branch --list
 ls "<repo-root>/.pi/worktrees/"
 git -C "<repo-root>" status -sb | head -1
 ```
@@ -186,32 +247,39 @@ delle decisioni, memorie. Nessun command precedente lo fa: è questo il momento.
 Poi:
 
 - se il progetto definisce una procedura di chiusura, eseguila ora, per intero e nell'ordine
-  scritto, senza aspettare che l'utente la chieda;
-- se quei file esistono ma senza una procedura, chiedi all'utente se aggiornarli;
+  scritto, senza aspettare che l'utente la chieda; annota i file che aggiorni e i commit creati;
+- se quei file esistono ma senza una procedura, chiedi all'utente se aggiornarli; annota i file
+  aggiornati dopo la risposta;
 - se non esiste nulla, non creare file.
 
-Alla fine stampa esclusivamente questa tabella, sostituendo i segnaposto:
+## Report finale
 
-```
-┌──────────────────────┬──────────────────────────────────────────────────────────┐
-│        Campo         │                          Valore                          │
-├──────────────────────┼──────────────────────────────────────────────────────────┤
-│ Worktree             │ <wt-path> — rimosso / directory residua da cancellare    │
-├──────────────────────┼──────────────────────────────────────────────────────────┤
-│ Branch locale        │ <branch> — eliminato (era <sha>) / mantenuto: <motivo> / nessuno (detached) │
-├──────────────────────┼──────────────────────────────────────────────────────────┤
-│ Branch remoto        │ già assente / eliminato / mantenuto                      │
-├──────────────────────┼──────────────────────────────────────────────────────────┤
-│ gitdir POSIX         │ ripristinato (backup in ~/.pi/agent/tmp) / non necessario  │
-├──────────────────────┼──────────────────────────────────────────────────────────┤
-│ Default branch       │ <default> = <sha> — fast-forward: eseguito / già allineato / saltato: <motivo> │
-├──────────────────────┼──────────────────────────────────────────────────────────┤
-│ Worktree residui     │ <elenco o "nessuno">                                     │
-├──────────────────────┼──────────────────────────────────────────────────────────┤
-│ Chiusura del lavoro  │ eseguita (<commit>) / da fare: <cosa manca> / non prevista / saltata: <motivo> │
-└──────────────────────┴──────────────────────────────────────────────────────────┘
-```
+Anche se il comando termina senza rimuovere nulla, stampa una tabella Markdown:
 
-Nell'output scrivila come tabella markdown a due colonne (`| Campo | Valore |`), non con i caratteri
-di disegno del riquadro: fuori da un blocco di codice il renderer unisce le righe `│` in un
-paragrafo e le manda a capo. Il riquadro sopra indica solo campi e ordine.
+| Campo | Valore |
+| --- | --- |
+| Worktree | Esito verificato e percorso del bersaglio |
+
+Distingui **Rimosso** (entry Git e directory assenti), **Non rimosso** (con il
+motivo) e **Rimosso da Git, directory ancora presente**. Se non puoi verificare
+lo stato, indica cosa non hai potuto controllare, senza dichiarare il successo.
+Per un worktree detached rimosso senza anomalie basta la riga `Worktree`.
+
+Aggiungi queste righe solo quando pertinenti:
+
+- `Branch locale`: `<branch>` mantenuto, con il motivo;
+- `Branch remoto`: ancora presente e mantenuto;
+- `Default branch`: fast-forward saltato o fallito, con il motivo;
+- `File ignorati scartati`: i file rigenerabili rimossi senza conferma;
+- `Worktree residui`: solo quelli di review della stessa operazione che
+  avrebbero dovuto essere rimossi, identificati dal percorso esatto;
+- `Chiusura del lavoro`: solo per un worktree di implementazione rimosso. Indica
+  eseguita, da fare, non prevista o saltata, con il motivo, e in ogni caso elenca i
+  file aggiornati con il percorso relativo, oppure scrivi `nessun file aggiornato`.
+  Con `eseguita` aggiungi il commit creato, se c'è.
+- `Cosa fai ora`: solo se serve un intervento. Indica il prossimo passo sicuro:
+  per modifiche locali, ispezionarle e salvarle; per una directory residua,
+  verificare cosa la tiene aperta e se contiene file da conservare.
+
+Ometti i branch eliminati, il remoto già assente, il ripristino del `gitdir`
+POSIX, il default branch allineato e i worktree di altre issue.

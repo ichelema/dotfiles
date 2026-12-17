@@ -1,6 +1,6 @@
 ---
 description: "Crea un branch e un worktree pulito per implementare una o più issue Linear"
-argument-hint: "<source-branch> <issue-id...> <model>"
+argument-hint: "<source-branch> <issue-id...>"
 ---
 
 <!-- pi:cmd /1_create-worktree $ARGUMENTS -->
@@ -12,12 +12,11 @@ Crea un branch e un worktree separato del branch remoto indicato, relativo a una
 Dividi `$ARGUMENTS` in token separati da spazi:
 
 - il primo token è il source branch;
-- l'ultimo token è il modello;
-- i token intermedi sono gli issue ID (almeno uno).
+- i token successivi sono gli issue ID (almeno uno), nella forma `<TEAM>-<numero>` (es. `ICH-72`).
 
-Se i token sono meno di 3, fermati e mostra:
+Se i token sono meno di 2 o un issue ID non ha quella forma, fermati e mostra:
 
-`/1_create-worktree <source-branch> <issue-id...> <model>`
+`/1_create-worktree <source-branch> <issue-id...>`
 
 ## Determinazione del tipo dalle issue
 
@@ -31,18 +30,20 @@ Esamina:
 - titolo;
 - descrizione.
 
+Leggi anche commenti, stima e priorità: servono solo per la stima dell'effort.
+
 Determina il prefisso usando queste regole:
 
 - se la issue è esplicitamente un bug, usa `bug`;
 - se la issue è esplicitamente un miglioramento o un refactoring (es. label `Refactor`), usa
   `improvments`;
-- se il tipo è assente, diverso o ambiguo, fermati e chiedi quale prefisso utilizzare.
+- se manca il tipo, usa una label solo se indica senza ambiguità uno dei due prefissi;
+  altrimenti chiedi. Chiedi anche se il tipo esplicito è diverso o ambiguo.
 
 Con più issue, tutte devono risolvere allo stesso prefisso. Se i prefissi differiscono, fermati e
 chiedi quale usare.
 
-Dai priorità all'issue type strutturato di Linear. Usa label, titolo e descrizione solo come
-conferma, non per sovrascrivere un tipo esplicito.
+Non usare label, titolo o descrizione per sovrascrivere un tipo esplicito.
 
 Non modificare la issue, i commenti, lo stato o altri dati Linear.
 
@@ -50,9 +51,9 @@ Non modificare la issue, i commenti, lo stato o altri dati Linear.
 
 Costruisci il nome base:
 
-- una sola issue: `<issue-id>-<model>` (es. `ICH-72-sol`);
+- una sola issue: `<issue-id>` (es. `ICH-72`);
 - più issue con lo stesso prefisso team: prefisso una sola volta, poi i numeri delle successive in
-  ordine (`ICH-97` + `ICH-98` → `ICH-97-98`), infine il modello: `ICH-97-98-sol`;
+  ordine (`ICH-97` + `ICH-98` → `ICH-97-98`);
 - issue con prefissi team diversi: fermati e chiedi come nominare.
 
 Nel resto del comando questo valore è `<base-name>`.
@@ -63,15 +64,15 @@ Costruisci il branch di implementazione:
 
 Esempi:
 
-- `bug/ICH-72-gpt-5.6-sol`
-- `improvments/ICH-97-98-sol`
+- `bug/ICH-72`
+- `improvments/ICH-97-98`
 
 La directory del worktree deve chiamarsi:
 
 `<prefix>+<base-name>`
 
 Il `+` sostituisce il `/` del branch (che non è valido nei nomi di directory) e mantiene il
-raggruppamento visivo coerente con gli altri worktree (es. `improvments+ICH-97-98-sol`).
+raggruppamento visivo coerente con gli altri worktree (es. `improvments+ICH-97-98`).
 
 Verifica il nome del branch con:
 
@@ -165,15 +166,56 @@ worktree e branch estranei.
 
 ## Verifica finale
 
-Nel nuovo worktree verifica che:
+Verifica il nuovo worktree senza entrarci, con `git -C`:
 
-- il branch attivo sia `<branch>`;
-- `HEAD` corrisponda allo SHA del branch sorgente;
-- `git status --short` non produca output.
+```bash
+git -C "<percorso-assoluto>" rev-parse --abbrev-ref HEAD   # deve essere <branch>
+git -C "<percorso-assoluto>" rev-parse HEAD                # deve essere lo SHA del branch sorgente
+git -C "<percorso-assoluto>" status --short                # deve essere vuoto
+```
 
-Se un comando fallisce, fermati. Non eseguire cleanup o operazioni distruttive automaticamente.
+Salva l'output di `git status --short` nella variabile `worktree_status`.
 
-Alla fine stampa esclusivamente questa tabella, sostituendo i segnaposto con i valori effettivi:
+Se un comando fallisce o un controllo non dà il risultato atteso, fermati e mostra il valore letto.
+Non eseguire cleanup o operazioni distruttive automaticamente.
+
+## Stima dell'effort
+
+Dopo la verifica finale stima l'effort da impostare allo step 2: `Low`, `Medium` o `High`.
+
+Per stimare servono tre informazioni sul codice:
+
+- file e componenti da toccare;
+- aree critiche coinvolte (sicurezza, autenticazione, dati persistenti o migrazioni, concorrenza,
+  operazioni distruttive, API pubbliche);
+- test esistenti che coprono quel codice.
+
+Se le hai già perché in questa sessione hai letto il codice coinvolto, usa quelle e non lanciare
+subagenti. Altrimenti lancia `Scoper` sul nuovo worktree, con `run_in_background: false`: nel prompt
+passagli titolo, descrizione, criteri di accettazione e commenti rilevanti delle issue e il percorso
+assoluto del worktree, e chiedigli solo queste tre informazioni. Non chiedergli un piano: lo fa lo
+step 2.
+
+Il report, quando c'è, è un input: decidi tu il livello valutando insieme report e issue su:
+
+- difficoltà: quanti file e componenti, quanta logica nuova;
+- impatto architetturale: interfacce, protocolli, schemi dati o comunicazione tra componenti;
+- punti critici toccati;
+- incertezza: descrizione vaga, criteri di accettazione assenti, decisioni aperte;
+- verificabilità: test mancanti o comportamento difficile da riprodurre;
+- stima e priorità già presenti su Linear, se ci sono.
+
+Regole:
+
+- un solo criterio forte (es. una migrazione di dati) basta per `High`;
+- nel dubbio tra due livelli scegli il più alto;
+- con più issue dai un solo valore, quello della issue più impegnativa.
+
+Se lo scoper fallisce non fermarti: il worktree è già pronto. Stima dal solo testo della issue e
+scrivi `(solo dalla issue)` nel motivo.
+
+Alla fine stampa esclusivamente questa tabella, sostituendo i segnaposto con i valori effettivi,
+seguita dal prossimo passo.
 
 ```
 ┌────────────────────────┬──────────────────────────────────────────────────────────┐
@@ -181,29 +223,27 @@ Alla fine stampa esclusivamente questa tabella, sostituendo i segnaposto con i v
 ├────────────────────────┼──────────────────────────────────────────────────────────┤
 │ Issue Linear           │ <issue-id> — <titolo-issue> (una riga per issue)        │
 ├────────────────────────┼──────────────────────────────────────────────────────────┤
-│ Tipo rilevato          │ <tipo> (<sorgente: label/type>)                         │
+│ Branch                 │ <branch> (da origin/<source-branch>)                     │
 ├────────────────────────┼──────────────────────────────────────────────────────────┤
-│ Prefisso               │ <prefisso>                                              │
-├────────────────────────┼──────────────────────────────────────────────────────────┤
-│ Branch sorgente remoto │ origin/<source-branch>                                  │
-├────────────────────────┼──────────────────────────────────────────────────────────┤
-│ SHA sorgente           │ <sha-completo>                                          │
-├────────────────────────┼──────────────────────────────────────────────────────────┤
-│ Commit                 │ <messaggio-commit>                                      │
-├────────────────────────┼──────────────────────────────────────────────────────────┤
-│ Branch                 │ <branch>                                                 │
-├────────────────────────┼──────────────────────────────────────────────────────────┤
-│ Worktree               │ <percorso-assoluto>                                     │
-├────────────────────────┼──────────────────────────────────────────────────────────┤
-│ SmartGit               │ back-pointer gitdir in formato <POSIX o Windows>        │
-├────────────────────────┼──────────────────────────────────────────────────────────┤
-│ Stato                  │ Pulito — nessun file modificato                         │
-├────────────────────────┼──────────────────────────────────────────────────────────┤
-│ Prossimo passo         │ /2_work-issue <issue-id...> <model>    │
+│ Effort                 │ <Low|Medium|High> — <motivo in poche parole>             │
 └────────────────────────┴──────────────────────────────────────────────────────────┘
 ```
+
+Non mettere in tabella tipo, prefisso, SHA, commit, path del worktree, SmartGit e stato: se uno di
+questi controlli fallisce, il command si ferma prima della tabella. Il prefisso è già nel nome del
+branch.
 
 Nell'output scrivila come tabella markdown a due colonne (`| Campo | Valore |`), non con i caratteri
 di disegno del riquadro: fuori da un blocco di codice il renderer unisce le righe `│` in un
 paragrafo e le manda a capo. Il riquadro sopra indica solo campi e ordine. Con più issue, la cella
 «Issue Linear» diventa una riga della tabella per ogni issue.
+
+Dopo la tabella scrivi il prossimo passo in un blocco di codice `text` a sé, con gli argomenti
+effettivi: solo un blocco di codice ha il pulsante per copiare il comando, una cella della tabella
+no.
+
+Prossimo passo:
+
+```text
+/2_work-issue <issue-id...>
+```

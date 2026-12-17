@@ -1,6 +1,6 @@
 ---
 description: "Prende in carico una o più issue Linear e le implementa nel worktree creato allo step 1, fino alla PR (senza merge); con auto, dopo l'ok al piano prosegue da solo fino alla review"
-argument-hint: "<issue-id...> <model> [auto [review|loop]]"
+argument-hint: "<issue-id...> [auto [review|loop]]"
 ---
 
 <!-- pi:cmd /2_work-issue $ARGUMENTS -->
@@ -10,9 +10,6 @@ Prendi in carico le issue Linear indicate e implementale nel worktree già creat
 
 Il worktree e il branch esistono già: **non crearli, non ricrearli, non fare checkout nel repository
 principale**.
-
-Il modello qui serve solo a identificare il worktree corretto, non a scegliere il modello di
-esecuzione.
 
 ## Validazione degli argomenti
 
@@ -24,10 +21,10 @@ chiave):
 - altrimenti, se l'ultimo token è `auto`, toglilo: `<mode>` è `auto` e `<review-mode>` è `loop`;
 - senza queste parole chiave `<mode>` è manuale.
 
-Dei token restanti l'ultimo è il modello e i precedenti sono gli issue ID (almeno uno). Se restano
-meno di 2 token, fermati e mostra:
+I token restanti sono gli issue ID (almeno uno), nella forma `<TEAM>-<numero>` (es. `ICH-72`). Se
+non resta nessun token o un token non ha quella forma, fermati e mostra:
 
-`/2_work-issue <issue-id...> <model> [auto [review|loop]]`
+`/2_work-issue <issue-id...> [auto [review|loop]]`
 
 ## Localizzazione del worktree
 
@@ -39,9 +36,9 @@ git worktree list --porcelain
 ```
 
 Cerca l'entry il cui branch termina esattamente con `/<base-name>`, dove `<base-name>` segue la
-regola dello step 1: una sola issue → `<issue-id>-<model>` (es. `improvments/ICH-72-sol`); più
-issue → prefisso team una sola volta, poi i numeri delle successive, infine il modello (es.
-`ICH-97` + `ICH-98` + `sol` → `improvments/ICH-97-98-sol`). Il match sul branch esclude da solo
+regola dello step 1: una sola issue → `<issue-id>` (es. `improvments/ICH-72`); più issue →
+prefisso team una sola volta, poi i numeri delle successive (es. `ICH-97` + `ICH-98` →
+`improvments/ICH-97-98`). Il match sul branch esclude da solo
 i worktree di review di `/4_review-fix-loop`: sono detached e non hanno una riga `branch`.
 
 Da quella entry ricava:
@@ -51,28 +48,14 @@ Da quella entry ricava:
 
 Se non esiste nessuna entry corrispondente, fermati e mostra:
 
-`/1_create-worktree <source-branch> <issue-id...> <model>`
+`/1_create-worktree <source-branch> <issue-id...>`
 
 Non cercare worktree simili, non riutilizzare un worktree di review, non lavorare nel repository
 principale.
 
-### Tutti i comandi vanno eseguiti sul worktree
-
-Usa `git -C "<wt-path>"` per ogni comando Git e path assoluti sotto `<wt-path>` per ogni lettura o
-modifica di file.
-
 ### Comandi dentro il worktree
 
-In pi ogni comando parte in una shell nuova, dalla directory della sessione: un `cd` dato come
-comando a sé non vale per il comando successivo. Quando un comando deve girare dentro il worktree
-scrivi `cd "<wt-path>" && <comando>` nello stesso comando, ogni volta. I comandi Git restano con
-`git -C`; per leggere, modificare e scrivere file usa sempre path assoluti sotto `<wt-path>`.
-
-Ogni volta che restituisci il controllo (fine lavoro, domanda all'utente, errore che ti ferma),
-ferma i processi in background avviati nel worktree: su Windows git non cancella una directory che
-fa da cwd a un processo (`Device or resource busy` allo step 5).
-
-Verifica prima di iniziare:
+Verifica **prima di iniziare**:
 
 ```bash
 git -C "<wt-path>" rev-parse --abbrev-ref HEAD   # deve essere <branch>
@@ -84,24 +67,47 @@ mettere da parte con `git stash`, oppure annullare. Non decidere da solo e non e
 `git checkout .`, `git reset --hard` o `git stash` senza risposta: quel lavoro non versionato può
 essere l'unica copia esistente.
 
+In pi ogni comando parte in una shell nuova, dalla directory della sessione: la sessione non entra
+mai nel worktree, e un `cd` dato come comando a sé non vale per il comando successivo. Quando un
+comando deve girare dentro il worktree scrivi `cd "<wt-path>" && <comando>` nello stesso comando,
+ogni volta. Per ogni comando Git usa `git -C "<wt-path>"`; per leggere, modificare e scrivere file
+usa sempre path assoluti sotto `<wt-path>`.
+
+I subagent devono ricevere esplicitamente `<wt-path>` e operare sui file di quel worktree, senza
+creare worktree alternativi per l'implementazione di queste issue.
+
+Non c'è un'uscita da fare. Quando la fase è davvero conclusa (o quando il lavoro viene interrotto
+definitivamente), completa i controlli previsti e ferma i processi in background avviati nel
+worktree: su Windows un processo che ha il worktree come cwd può impedirne la rimozione. Conserva
+`<wt-path>`, branch e commit: l'eventuale rimozione del worktree spetta solo allo step dedicato del
+workflow.
+
+In modalità manuale ferma i processi dopo la verifica finale della PR. In modalità `auto` non
+fermarli dopo la sola PR: fermali al termine della catena, **prima** di un eventuale step che
+rimuova fisicamente il worktree.
+
 ## Recupero delle issue
 
 Recupera ogni issue con `~/.pi/agent/skills/linear/scripts/linear.py query`, selezionando
-il campo `relations`.
+i campi `relations` e `inverseRelations`.
 
 Leggi:
 
 - identificativo e titolo;
 - descrizione e acceptance criteria;
 - commenti rilevanti per l'implementazione (campo `comments`);
-- relazioni e relazioni parent/sub-issue (campo `relations`);
+- relazioni e relazioni parent/sub-issue (campi `relations` e `inverseRelations`);
 - lo stato corrente (campo `state { type }`).
 
 ### Dipendenze
 
-La query deve selezionare esplicitamente il campo `relations`: senza, il campo non compare affatto,
-e una issue con dei blocker è indistinguibile da una libera: è un falso negativo silenzioso, non un
-errore.
+Una issue è bloccata quando il suo campo `inverseRelations` contiene una relazione con `type`
+`blocks`: il campo `issue` di quella relazione è la issue bloccante. Il campo `relations` elenca
+invece le issue che questa issue blocca.
+
+La query deve selezionare esplicitamente `inverseRelations`, con `type` e
+`issue { identifier state { type } }`: senza, il campo non compare affatto, e una issue con dei
+blocker è indistinguibile da una libera: è un falso negativo silenzioso, non un errore.
 
 Se una delle issue è bloccata da una o più issue non completate:
 
@@ -150,23 +156,63 @@ Prima di modificare qualsiasi file mostra:
 
 - le issue: ID e titolo, una per riga;
 - branch e percorso del worktree;
-- requisiti estratti dalla issue, come checklist verificabile;
+- requisiti estratti dalla issue, come checklist verificabile, con la fonte di ogni riga: `issue`
+  quando la issue o un suo commento lo scrive, `assunzione` quando lo deduci tu. Una riga
+  `assunzione` con effetto funzionale (comportamento visibile, API, errori, dati) è una scelta
+  dell'utente: l'ok al piano la approva. Le scelte tecniche ordinarie restano nel piano;
 - breve piano di implementazione (file coinvolti e modifiche previste);
+- se il piano cambia un metodo con effetti collaterali chiamato da altri punti (override di un
+  metodo di una libreria, hook o callback, lettura che scrive stato), la mappa dei chiamanti:
+  una riga per chiamante, nel repository e nelle dipendenze, compresi quelli indiretti (lambda,
+  `send`, reader generati), con il momento della chiamata, lo stato in quel momento e il test che
+  lo percorre, oppure il motivo per cui la modifica non lo tocca;
+- gli invarianti, cioè le regole che devono valere sempre, ognuno con il suo test, e i casi che li
+  mettono alla prova:
+  - due requisiti, o un requisito e una protezione di uno strumento esterno, che si
+    contraddicono su un caso che la issue non decide (per esempio «propaga le cancellazioni» e
+    un blocco sulle cancellazioni grandi, quando si cancella un file di primo livello);
+  - un controllo del codice che deve dare lo stesso esito dello strumento esterno (per esempio
+    un confronto di file che lo strumento fa anche sui permessi);
+  - ogni uscita di un passo che scrive stato (rifiuto prima dello strumento, errore, conflitto,
+    interruzione fra due scritture), con lo stato che lascia;
+  - un ordine di eventi che rende vecchio un controllo prima dell'azione che protegge;
+  - un caso che le issue non decidono è una scelta dell'utente: scrivi le opzioni, ognuna con il
+    suo caso peggiore, cioè l'input o la sequenza di eventi in cui fa più danni;
 - comandi di test che intendi eseguire.
+
+Prima di mostrare il piano, lancia `DeepReasoner` con le issue, le parti della specifica
+che il piano cita e la bozza del piano, senza le tue conclusioni sui casi: il suo compito è trovare
+i casi che rompono gli invarianti, come nell'elenco sopra, non proporre un'implementazione.
+Lancialo con `run_in_background: false` e passagli `thinking` secondo l'effort che
+`1_create-worktree` ha stimato in questa sessione (riga «Effort» della tabella): `Low` → `medium`,
+`Medium` → `high`, `High` → `xhigh`. Se la stima non c'è, falla tu dalla bozza del piano
+con i criteri di «Stima dell'effort» in `1_create-worktree.md`.
+Aggiungi al piano i casi che trova, oppure scrivi in una riga perché il piano li copre già.
 
 Mostra il piano **in italiano**, anche quando la issue è scritta in inglese: il piano è output a
 schermo per l'utente, non contenuto destinato a Linear o al repository. Messaggi di commit, titolo
-e descrizione della PR seguono la lingua del progetto Linear (sezione "Lingua" della skill
-`linear`). Cita pure i termini tecnici e le stringhe della issue nella loro forma originale.
+e descrizione della PR seguono la lingua di Git del progetto Linear (label `git:<xx>`, sezione
+"Lingua" della skill `linear`). Cita pure i termini tecnici e le stringhe della issue nella loro forma originale.
 
-Se trovi specifiche contrastanti o hai dei dubbi che potrebbero compromettere la implementazione
-fermati e chiedi maggiori dettagli all'utente, solo quando le specifiche sono completamente chiare
-passa alla implementazione.
+Se le specifiche si contraddicono o ammettono letture che porterebbero a lavori sostanzialmente
+diversi, chiedi all'utente prima di presentare il piano. Gli altri dubbi diventano righe
+`assunzione` del piano: l'ok al piano le approva.
 
-Mostra il piano ben definito ordinato chiaro non usare tecnicismi, se utile fai uso di bullet point
-e sottosessioni e tabelle.
+Mostra il piano ben definito, ordinato e chiaro. Non usare tecnicismi: spiega cosa cambia e perché
+con parole semplici, comprensibili anche senza aver visto il codice. Fanno eccezione solo i nomi
+di file, i comandi e le stringhe della issue, che ti servono per controllare il piano. Se utile,
+usa elenchi puntati, sottosezioni e tabelle. Quando un diagramma Mermaid (un flusso, una sequenza
+di passi) o un esempio concreto (un input e il risultato atteso, un prima e un dopo) rende il
+piano più facile da capire, aggiungilo.
 
 Attendi l'ok dell'utente sul piano prima di scrivere codice.
+
+Dopo l'ok, se il piano contiene righe `assunzione` o decisioni dell'utente che la issue non scrive,
+pubblicale in un solo commento su ogni issue che toccano: mutation `commentCreate` via
+`~/.pi/agent/skills/linear/scripts/linear.py mutation`, nella lingua delle issue. La
+review ricostruisce il contratto da Linear: una decisione che resta solo nel piano o nella PR non
+la vede. Senza righe di questo tipo non pubblicare nulla. Vale anche in modo `auto`: è un commento
+diverso da quello di `issue-cycle`, che resta escluso.
 
 In modo `auto` aggiungi al piano la catena che seguirà dopo la PR (sezione «Modo auto») e la
 modalità di review: dopo l'ok non farai altre domande.
@@ -194,15 +240,29 @@ Mantieni tutte le modifiche entro lo scope delle issue. Ogni riga modificata dev
 riconducibile a un requisito di una delle issue: le deviazioni vanno segnalate all'utente, non
 incluse in silenzio.
 
+Un test che passa solo se evita un caso (un file in più, un altro ordine, un'altra opzione) segnala
+un invariante rotto o una scelta che il piano non ha fatto: fermati e porta il caso all'utente, non
+spostarlo nella preparazione del test. Scrivi questa regola anche nel prompt dei subagenti che
+scrivono test.
+
 Sono consentiti più commit quando rappresentano modifiche logiche distinte.
 
-I messaggi di commit vanno scritti nella lingua del progetto Linear.
+I messaggi di commit vanno scritti nella lingua di Git del progetto Linear.
+
+Se nella radice del progetto c'è `CHANGELOG.md`, una modifica con un effetto visibile per chi usa
+il progetto aggiunge la sua voce nella sezione `[Unreleased]`, sotto il titolo giusto (`Added`,
+`Changed`, `Deprecated`, `Removed`, `Fixed`, `Security`). Scrivi la voce nella lingua di quelle già
+presenti e cita gli ID delle issue nudi (`ICH-14`), senza magic words. Refactor, test e modifiche
+interne senza un effetto osservabile non hanno una voce. Se il progetto ha una sua regola sul
+changelog, vale quella. Non creare `CHANGELOG.md` se non c'è, e non toccare il numero di versione
+né i tag: il rilascio è un passo a parte, fuori da questo workflow.
 
 Quando l'implementazione è terminata:
 
 1. Esegui i test e i controlli rilevanti sul worktree: `mise -C "<wt-path>" run <task>`
    se il progetto li definisce, altrimenti il comando di test con path assoluti sotto `<wt-path>`.
-2. Verifica che ogni requisito della checklist sia coperto.
+2. Verifica che ogni requisito della checklist e ogni riga della mappa dei chiamanti siano
+   coperti.
 3. Controlla `git -C "<wt-path>" status --short --untracked-files=all`: se ci sono file non
    correlati alle issue, fermati e segnalali. Poi crea i commit mancanti aggiungendo i file per
    nome, mai con `git add -A` o `git add .`: `git -C "<wt-path>" add <file>...` e
@@ -214,25 +274,14 @@ con i test rossi senza dirlo esplicitamente.
 
 ## Prima di scrivere il codice
 
-Scorri questa lista in ordine. Fermati alla prima riga che corrisponde alla tua situazione.
+Scrivi solo il codice che le issue richiedono. Prima di aggiungerne, riusa quello che esiste già:
+funzioni del repository, libreria standard, piattaforma, dipendenze installate. Non aggiungere
+astrazioni o dipendenze che le issue non chiedono; a parità di risultato, togliere codice è meglio
+che aggiungerne.
 
-1. È davvero necessario? Se no, non implementarlo.
-2. Questo repository lo contiene già? Riutilizza la funzione di supporto.
-3. La libreria standard lo fa? Usala.
-4. La piattaforma lo fa nativamente? Usala.
-5. Una dipendenza installata lo fa? Usala.
-6. Si può scrivere in una sola riga? Scrivi una sola riga.
-7. Altrimenti, scrivi il minimo indispensabile che funzioni.
-
-Non prendere mai una scorciatoia quando si tratta di: leggere il codice prima di modificarlo,
-convalidare gli input che superano un confine di fiducia, gestire gli errori che altrimenti
-causerebbero la perdita di dati, garantire la sicurezza, l'accessibilità o qualsiasi altra cosa io
-abbia specificato espressamente.
-
-Non aggiungere un'astrazione che non ho richiesto. Non aggiungere una dipendenza non strettamente
-necessaria.
-
-È preferibile eliminare codice piuttosto che aggiungerne.
+Il minimo non riduce mai: lettura del codice prima di modificarlo, validazione degli input che
+superano un confine di fiducia, gestione degli errori che altrimenti perdono dati, sicurezza,
+accessibilità e ciò che l'utente ha chiesto espressamente.
 
 ## Pull Request
 
@@ -240,14 +289,16 @@ Determina il branch di default senza dipendere da `gh`, che nella shell dell'age
 loggato:
 
 ```bash
-git symbolic-ref -q --short refs/remotes/origin/HEAD || git remote show origin | sed -n 's/.*HEAD branch: /origin\//p'
+git -C "<wt-path>" symbolic-ref -q --short refs/remotes/origin/HEAD || git -C "<wt-path>" remote show origin | sed -n 's/.*HEAD branch: /origin\//p'
 ```
 
-Crea una sola PR verso il branch di default:
+Crea una sola PR verso il branch di default. Se parti da un altro branch,
+controlla il diff verso `<default>`: fermati se include lavoro fuori scope.
+Per `gh pr create --base` usa il nome senza `origin/` (es. `master`):
 
 ```bash
 gh repo view --json nameWithOwner -q .nameWithOwner
-gh pr create -R "<owner/repo>" --base "<default>" --head "<branch>" --title "..." --body "..."
+gh pr create -R "<owner/repo>" --base "<default senza origin/>" --head "<branch>" --title "..." --body "..."
 ```
 
 ### Magic words
@@ -280,17 +331,16 @@ La PR deve contenere:
 - test eseguiti;
 - riferimento a ogni issue.
 
-Titolo e descrizione della PR vanno scritti nella lingua del progetto Linear: Linear usa il titolo
-della PR come titolo dell'attachment agganciato alla issue, quindi diventa testo del workspace a
-tutti gli effetti.
+Titolo e descrizione della PR vanno scritti nella lingua di Git del progetto Linear. Linear usa il
+titolo della PR come titolo dell'attachment agganciato alla issue: quando la lingua delle issue è
+diversa, l'attachment resta nella lingua di Git.
 
 ## Non fare il merge
 
-Fermati qui. Il passo successivo è la review, a scelta dell'utente:
-`/3_independent-review <issue-id...> <model> [hard|soft]`
-(una review: `hard` è il default, `soft` la delega a un modello più leggero),
-oppure `/4_review-fix-loop <issue-id...> <model>`
-(due review in parallelo e fix in loop). Il merge resta all'utente.
+Fermati qui. Il passo successivo è `/2_work-simplify <issue-id...>`: ogni
+command della catena indica il proprio passo successivo, fino alla review
+(`/3_independent-review` oppure `/4_review-fix-loop`). Il merge
+resta all'utente.
 
 In modo `auto` non ti fermi qui: dopo la «Verifica finale» prosegui con «Modo auto».
 Il merge resta comunque all'utente.
@@ -302,12 +352,13 @@ git -C "<wt-path>" status --short          # deve essere vuoto
 git -C "<wt-path>" log --oneline "<default>".."<branch>"
 ```
 
-Poi ferma i processi in background avviati nel worktree, come indicato in «Comandi dentro il
-worktree».
+In modo manuale, ferma gli eventuali processi in background avviati nel worktree, come indicato in
+«Comandi dentro il worktree». In modo `auto` **non fermarli qui**: prosegui nella catena e li
+fermerai alla sua conclusione, prima di qualsiasi rimozione fisica del worktree.
 
 In modo `auto` la tabella si stampa solo alla fine di «Modo auto». Alla fine stampa
-esclusivamente questa tabella, sostituendo i segnaposto con i valori effettivi; `<model>` è il
-modello ricavato in «Validazione degli argomenti»:
+esclusivamente questa tabella, sostituendo i segnaposto con i valori effettivi, seguita dal
+prossimo passo:
 
 ```
 ┌────────────────────────┬──────────────────────────────────────────────────────────┐
@@ -315,28 +366,37 @@ modello ricavato in «Validazione degli argomenti»:
 ├────────────────────────┼──────────────────────────────────────────────────────────┤
 │ Issue Linear           │ <issue-id> — <titolo-issue> (una riga per issue)         │
 ├────────────────────────┼──────────────────────────────────────────────────────────┤
-│ Stato Linear           │ <stato-precedente> → <stato-attuale> / invariato: <motivo>│
-├────────────────────────┼──────────────────────────────────────────────────────────┤
-│ Worktree               │ <wt-path>                                                │
-├────────────────────────┼──────────────────────────────────────────────────────────┤
-│ Branch                 │ <branch> (pushato: sì/no)                                │
-├────────────────────────┼──────────────────────────────────────────────────────────┤
-│ Commit                 │ <n> commit — <elenco sintetico>                          │
-├────────────────────────┼──────────────────────────────────────────────────────────┤
-│ Requisiti coperti      │ <n>/<tot> — <eventuali scoperti>                         │
+│ Pull Request           │ [#<numero>](<url>)                                       │
 ├────────────────────────┼──────────────────────────────────────────────────────────┤
 │ Test                   │ <comando> — <esito>                                      │
-├────────────────────────┼──────────────────────────────────────────────────────────┤
-│ Pull Request           │ <url> (magic words: <Fixes/Refs> per ogni issue)         │
-├────────────────────────┼──────────────────────────────────────────────────────────┤
-│ Prossimo passo         │ /2_work-simplify e /2_work-verify <issue-id...> <model> (facoltativi), poi /3_independent-review <issue-id...> <model> [hard|soft] oppure /4_review-fix-loop <issue-id...> <model> │
 └────────────────────────┴──────────────────────────────────────────────────────────┘
 ```
 
+Aggiungi una riga in fondo alla tabella solo per queste anomalie:
+
+- `Stato Linear`: lo stato è rimasto invariato, con il motivo;
+- `Requisiti coperti`: non tutti, con `<n>/<tot>` e i requisiti scoperti;
+- `Decisioni`: il commento con le decisioni del piano non è stato pubblicato, con il motivo;
+- `Branch`: il push non è avvenuto, con il motivo.
+
+Non mettere in tabella worktree, branch pushato, elenco dei commit e magic words. Il prossimo passo
+è uno solo: ogni command della catena stampa il proprio passo successivo.
+
 Nell'output scrivila come tabella markdown a due colonne (`| Campo | Valore |`), non con i caratteri
 di disegno del riquadro: fuori da un blocco di codice il renderer unisce le righe `│` in un
-paragrafo e le manda a capo. Il riquadro sopra indica solo campi e ordine. Con più issue, le celle
-«Issue Linear» e «Stato Linear» diventano una riga della tabella per ogni issue.
+paragrafo e le manda a capo. Il riquadro sopra indica solo campi e ordine. Con più issue, la cella
+«Issue Linear» diventa una riga della tabella per ogni issue, e così la riga «Stato Linear» quando
+c'è.
+
+Dopo la tabella scrivi il prossimo passo in un blocco di codice `text` a sé, con gli argomenti
+effettivi: solo un blocco di codice ha il pulsante per copiare il comando, una cella della tabella
+no.
+
+Prossimo passo:
+
+```text
+/2_work-simplify <issue-id...>
+```
 
 ## Modo auto
 
@@ -344,16 +404,19 @@ Solo con `<mode>` = `auto`. Dopo l'ok al piano l'utente non è più davanti al P
 domande. Da lì in poi segui `~/.pi/agent/prompts/issue-cycle.md`:
 
 - le regole di «Esecuzione senza presidio» e del «Registro»: crea il registro subito dopo l'ok al
-  piano, con intestazione `# 2_work-issue auto <review-mode> <model>`; «il ciclo della issue
+  piano, con intestazione `# 2_work-issue auto <review-mode>`; «il ciclo della issue
   corrente» è questa catena;
-- prima della review, il controllo sul modello della sessione di «Modello di implementazione»;
+- prima della review, l'ultimo paragrafo di «Modello di implementazione»;
 - dopo la «Verifica finale», nell'ordine, gli step 2b, 2c, 3 o 4 e 5 di «Ciclo per issue», con
   `<review-mode>` come modalità di review e tutti gli issue ID di questo command al posto di
   `<issue-id>`.
 
 Non pubblicare il commento su Linear di `issue-cycle` e non fare mai il merge.
 
-Alla fine ferma i processi in background avviati nel worktree, poi stampa la tabella di «Verifica
-finale» senza la riga «Prossimo
-passo», seguita dalle sezioni «Decisioni prese in autonomia», «Questioni aperte» e «Prossimi passi»
-del «Report finale» di `issue-cycle`, costruite rileggendo il registro.
+Al termine della catena, anche se interrotta, ferma i processi avviati per il lavoro, come in
+«Comandi dentro il worktree». Qui lo step 5 rimuove solo i worktree detached della review, mai
+quello di implementazione.
+
+Poi stampa la tabella di «Verifica finale» senza il blocco «Prossimo passo», seguita dalle sezioni
+«Cosa fai ora» e «Da sapere» e dalla riga «Dettagli» del «Report finale» di `issue-cycle`,
+costruite rileggendo il registro.
