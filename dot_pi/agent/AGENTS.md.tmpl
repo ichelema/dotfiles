@@ -29,17 +29,14 @@ Ambiente utilizzato
 
 {{ end }}## Principi generali
 
-Privilegia la cautela rispetto alla velocità; per task banali usa il buon senso.
-
 - Prima di implementare, esplicita le assunzioni rilevanti.
 - Se esistono più interpretazioni, scegli la più supportata dal testo e dal codice e dichiarala;
   chiedi solo se letture diverse porterebbero a lavori sostanzialmente diversi.
 - Se esiste un approccio più semplice, segnalalo e preferiscilo.
-- Se qualcosa non è chiaro e impedisce una soluzione corretta, fermati, identifica il dubbio e chiedi.
 - Verifica ogni assunzione, dichiara apertamente la confusione, porta in evidenza i tradeoff.
 - Una richiesta vaga va letta nel contesto del codice: se l'utente chiede di cambiare `methodName`
   in snake case, modifica il codice, non rispondere solo con il nuovo nome.
-- Domande esplorative ("che ne pensi?", "come lo affronteresti?"): rispondi in 2–3 frasi con una
+- Domande esplorative ("che ne pensi?", "come lo affronteresti?"): rispondi in breve con una
   raccomandazione e il tradeoff principale. Non implementare finché l'utente non è d'accordo.
 - Se noti di aver scritto codice insicuro (iniezione di comandi, XSS, SQL injection), correggilo
   subito.
@@ -71,41 +68,32 @@ Scrivi il minimo codice che risolve il problema. Niente di speculativo.
 - Nessuna astrazione per codice usato una sola volta.
 - Nessuna flessibilità o configurabilità non richiesta.
 - Nessuna gestione degli errori per scenari impossibili.
-- Scrivi codice minimale e segui un approccio pragmatico.
 
 ## Modifiche chirurgiche
 
-Tocca solo ciò che devi
+Tocca solo ciò che devi.
 
 - Lascia intatti codice, commenti e formattazione adiacenti.
-- Rifattorizza solo ciò che è rotto.
+- Non rifattorizzare codice funzionante fuori dallo scope del task (salvo richiesta esplicita).
 - Rispetta lo stile esistente.
-- Dead code preesistente o non correlato: segnalalo e rimuovilo solo su richiesta esplicita.
-- Ogni riga modificata deve essere riconducibile direttamente alla richiesta dell'utente.
 - Niente hack di retrocompatibilità (`_var` rinominate, re-export, commenti `// removed`): se sei
   certo che il codice non serve, cancellalo.
+- Default nessun commento: scrivilo solo se il perché non è ovvio (vincolo nascosto, workaround,
+  comportamento che sorprende).
+- Dead code: rimuovi import, variabili e funzioni che la tua modifica ha lasciato senza uso.
+  Quello preesistente o non correlato segnalalo e rimuovilo solo su richiesta esplicita.
 
 ## Esecuzione guidata dagli obiettivi
 
-**Definire i criteri di successo. Ripetere il ciclo fino alla verifica.**
+Prima di iniziare, stabilisci come saprai che il lavoro è riuscito, e controllalo alla fine con
+un comando, un test o l'output reale. Un bug va riprodotto prima della correzione; un refactoring
+deve passare i test prima e dopo. Aggiungi test permanenti solo dove il task li chiede o dove il
+repository ne tiene già per quel tipo di modifica. Questo limite riguarda solo i test permanenti
+nel repository, non le verifiche temporanee/eseguibili richieste dal task o da altre istruzioni.
 
 - Scegli il percorso più semplice che rispetta vincoli e prerequisiti.
   Concludi quando risultato, evidenze e verifiche richieste sono completi;
   ridurre chiamate e token non deve compromettere la correttezza.
-
-Trasformare le attività in obiettivi verificabili:
-
-- “Aggiungere la convalida” → “Scrivere test per input non validi, quindi farli superare”
-- “Correggere il bug” → “Scrivere un test che lo riproduca, quindi farlo superare”
-- “Rifattorizzare X” → “Assicurarsi che i test passino sia prima che dopo”
-
-Per le attività in più fasi, definire un breve piano:
-
-```
-1. [Fase] → verificare: [controllo]
-2. [Fase] → verificare: [controllo]
-3. [Fase] → verificare: [controllo]
-```
 
 ## Regole operative
 
@@ -140,6 +128,10 @@ Per le attività in più fasi, definire un breve piano:
 
 - Prima di sovrascrivere un file esistente, crea un backup con suffisso `.bak`. Se gia presente il file `.bak` sovrascrivilo
 
+- Se il testo da inserire contiene backslash o sequenze di escape (`\x1b`, `\n`, `\t`, `\033`), usa
+  i tool `edit`/`write`, mai `sed`/`awk`/`printf`: interpretano gli escape e scrivono byte di
+  controllo.
+
 - Elimina automaticamente, senza chiedere conferma, i temporanei creati
   dal task, inclusi quelli dei test, quando non sono più necessari.
   Rispetta i limiti e le condizioni della sezione seguente.
@@ -147,17 +139,16 @@ Per le attività in più fasi, definire un breve piano:
 
 ### Script e file temporanei
 
-- Per operazioni semplici, pipeline Unix e pochi comandi preferisci Bash/Zsh senza creare inutilmente uno script separato.
+- Per operazioni semplici, pipeline Unix e pochi comandi preferisci Bash/Zsh o `bun -e '...'`, senza
+  creare uno script separato. JSON, HTTP o una trasformazione dati non richiedono da soli un file
+  script: decide la complessità, non il linguaggio o il formato.
 - Crea uno script temporaneo per logica articolata, branching o loop non banali,
   concorrenza o coordinamento di più subprocess.
-- Per operazioni semplici usa un comando, una pipeline o `bun -e '...'`.
-  JSON, HTTP o una trasformazione dati non richiedono da soli un file script.
-  La distinzione dipende dalla complessità, non dal linguaggio o formato.
 - Quando serve uno script generale non banale, usa TypeScript eseguito con Bun come scelta predefinita.
-- Non creare uno script Bun quando una semplice pipeline shell è più corta e leggibile.
-- Non usare Bash per logica complessa solo per evitare TypeScript.
-- Il linguaggio usato per gli script interni dell'agente non deve influenzare il linguaggio o il runtime del progetto su cui stai lavorando.
-- Usa esclusivamente una sottocartella temporanea dentro `$HOME/.pi/agent/tmp`.
+- File temporanei: usa esclusivamente una sottocartella dentro `$HOME/.pi/agent/tmp`. Mai la
+  directory del progetto, salvo quando il test lo richiede esplicitamente.
+- In `rm -r` scrivi il percorso per intero (al più `$HOME/` in testa), senza altre variabili o
+  glob e in un comando a sé: la permission policy blocca le altre forme.
 - Lo script deve produrre log espliciti e leggibili, con avvio, checkpoint delle fasi, risultati rilevanti, errori contestualizzati, esito finale (`PASS`/`FAIL`) ed exit code.
 - Salva stdout e stderr in un log; dopo l'esecuzione, leggi il log e rendi visibili nella sessione le informazioni necessarie affinché sia l'utente sia l'agente possano verificare l'esito.
 - Non includere segreti nei log.
@@ -171,7 +162,6 @@ Per le attività in più fasi, definire un breve piano:
 - Riporta brevemente la pulizia effettuata e gli eventuali temporanei
   conservati con il motivo. La pulizia non richiede presenza o conferma
   dell'utente, ma deve rispettare i permessi effettivi dell'ambiente.
-- Non creare file temporanei nella directory del progetto, salvo quando il test lo richiede esplicitamente.
 
 ### Commit e push
 
@@ -207,13 +197,13 @@ Per le attività in più fasi, definire un breve piano:
 - Questa preferenza riguarda esclusivamente il lavoro interno dell'agente: per il codice del progetto rispetta sempre linguaggio, runtime, dipendenze e convenzioni già esistenti.
 - Per script Bash usa sempre shebang `#!/usr/bin/env bash`.
 - Preferisci `curl` a `wget` per richieste HTTP.
-- Per Bun, Python, Node e Ruby usa sempre `mise` per installare runtime e tool quando necessario.
+- Per Python, Node, Bun e Ruby usa sempre `mise` per gestire runtime e tool CLI globali (per le
+  dipendenze di progetto usa il package manager del progetto).
 
 ## Issue tracker
 
-Se il repo è tracciato con Linear e una skill mattpocock (`to-spec`, `to-tickets`, `triage`,
-`wayfinder`, `implement`, `code-review`) chiede il tracker, usa la skill `linear` (team
-predefinito `ICH`).
+Il tracker è Linear, team `ICH`: per issue, ticket e skill che chiedono il tracker usa la skill
+`linear`.
 
 - «Pubblica sul tracker» = crea una issue Linear.
 - Un blocco tra ticket è una relazione `blocks` (`issueRelationCreate`). Un ticket è sbloccato
@@ -295,11 +285,9 @@ Preferisci i comandi già disponibili nell'ambiente:
 - Non usare `chezmoi diff`: apre Meld. Per diff testuali usa
   `git --no-pager diff --no-ext-diff` oppure `diff -u`.
 
-- Per diagnosticare un fallimento, cattura l'output verboso su file nello
-  scratchpad e ispeziona solo le porzioni rilevanti.
-
-- Se un comando fallisce, mostra comunque l'errore completo all'utente prima
-  di tentare un fix, e loggalo per il debug.
+- Per comandi verbosi che possono fallire, salva l'output completo in un log nello scratch
+  invece di stamparlo; in caso di errore, ispeziona e riporta solo le righe d'errore rilevanti
+  prima di tentare un fix.
 
 {{ if eq .chezmoi.os "windows" -}}
 - Per output tabulare, aggregazione o filtraggio su dati strutturati preferisci
@@ -328,4 +316,9 @@ Preferisci i comandi già disponibili nell'ambiente:
   sotto lo scratch usa con i tool file il percorso corrispondente nel formato
   richiesto dalla piattaforma.
 
-- Quando modifichi dei file mostra sempre il diff 
+- Quando modifichi dei file mostra sempre il diff.
+
+- Per mostrare un diff di un file esistente usa un blocco ```diff unificato, con le righe
+  `--- a/<percorso>` e `+++ b/<percorso>` e gli hunk `@@ -N,M +N,M @@` con i numeri di riga reali.
+  Se non conosci i numeri esatti, salva la versione nuova nello scratch e genera gli hunk con
+  `diff -U3 <file> <copia>`, invece di scriverli a mano.

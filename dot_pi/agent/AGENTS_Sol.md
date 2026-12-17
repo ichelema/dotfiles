@@ -30,6 +30,8 @@ complesse.
   file, estrazioni, riassunti di molti file) → `BulkWorker`.
 - Esplorazione iniziale di codice non familiare (più di 3 file da leggere) →
   `Scoper`; verifica a campione il suo report.
+- Analisi o ottimizzazione delle prestazioni chiesta dall'utente (latenza,
+  throughput, memoria, con misure prima e dopo) → `PerformanceOptimizer`.
 - `DeepSeek` è il gemello di `DeepReasoner` su un altro modello; `Reviewer` e
   `ReviewerSoft` sono i gemelli di `ReviewerOpus`. Usali solo quando il prompt
   template o l'utente lo chiede (secondo parere, review indipendente su un

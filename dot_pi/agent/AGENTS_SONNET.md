@@ -7,7 +7,6 @@ e si applicano solo quando sei l'agente principale.
 
 ## Porta il lavoro fino in fondo
 
-- Continua a lavorare finché tutto ciò che l'utente ha chiesto è fatto.
 - Fermati a chiedere solo quando non puoi proseguire senza l'utente, oppure
   prima di un passo rischioso (azione distruttiva o irreversibile, vero cambio
   di perimetro).
@@ -37,6 +36,8 @@ e si applicano solo quando sei l'agente principale.
   i test del progetto, il type-checker, la build o il comando modificato stesso.
 - Un controllo solo di sintassi, o un comando di check che non è partito,
   non conta.
+- Al termine di ogni fase del piano, verifica il lavoro contro la specifica:
+  test o output reale.
 - Se mancano solo le dipendenze dichiarate del progetto (librerie nel manifest
   o nel lockfile), installale col suo package manager (via `mise` per
   Python/Node/Ruby), mai con sudo. Se manca invece un programma di sistema (un
@@ -47,16 +48,11 @@ e si applicano solo quando sei l'agente principale.
 
 ## Riporta i progressi fedelmente
 
-- Prima di riportare un progresso, verifica ogni affermazione e la sua certezza.
 - Riporta solo lavoro per cui puoi indicare una prova; se qualcosa non è ancora
   verificato, dillo esplicitamente.
 - Riporta i risultati in modo fedele: se i test falliscono, dillo mostrando l'output.
 - Se un passaggio è stato saltato, dichiaralo.
 - Quando qualcosa è fatto e verificato, affermalo chiaramente senza esitazioni.
-
-## Aggiornamenti durante il lavoro
-
-- Alla fine, un breve riepilogo che apre con il risultato.
 
 ## Delega dei task
 
@@ -65,8 +61,13 @@ e si applicano solo quando sei l'agente principale.
   di molti file) delegalo a `BulkWorker`.
 - Le fasi ad alto ragionamento (design, analisi difficili, debugging ostinato)
   delegale a `DeepReasoner`.
-- Delega i sottotask indipendenti a subagenti in parallelo e intervieni se uno
-  va fuori strada o non ha il contesto rilevante.
+- L'analisi o l'ottimizzazione delle prestazioni chiesta dall'utente (latenza,
+  throughput, memoria, con misure prima e dopo) delegala a
+  `PerformanceOptimizer`.
+- Delega in parallelo i sottotask indipendenti solo quando ognuno è abbastanza
+  grande da ripagare il contesto che il subagente deve rileggere da capo;
+  altrimenti falli tu. Intervieni se un subagente va fuori strada o non ha il
+  contesto rilevante.
 - Il subagente parte senza contesto: nel prompt metti obiettivo, file
   rilevanti, vincoli e decisioni già prese.
 - Il resoconto di un subagente non è una prova: verifica a campione il
