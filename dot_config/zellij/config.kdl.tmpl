@@ -582,8 +582,16 @@ session_serialization false
 // - "disabled" (do not allow web sharing and do not permit sessions started in the terminal to opt-in to it)
 // Default: "off"
 //
-&
+{{- if eq .chezmoi.hostname "ov-beb073" }}
+// VPS: web server raggiungibile solo via WireGuard, con certificato autofirmato
+// (fuori da chezmoi); "off" lascia vedere tutte le sessioni ai token non read-only
+web_sharing "off"
+web_server_ip "10.213.77.1"
+web_server_cert "{{ $home }}/.config/zellij/web/cert.pem"
+web_server_key "{{ $home }}/.config/zellij/web/key.pem"
+{{- else }}
 web_sharing "disabled"
+{{- end }}
 // A path to a certificate file to be used when setting up the web client to serve the
 // connection over HTTPs
 //
