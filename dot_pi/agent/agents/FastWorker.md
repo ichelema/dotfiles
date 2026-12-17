@@ -4,6 +4,7 @@ description: "Usalo per lavoro di implementazione già definito — edit puntual
 model: openai-codex/gpt-6.1-terra
 thinking: high
 tools: read, write, edit, bash, grep, find, ls
+skills: false
 prompt_mode: append
 max_turns: 50
 color: green
@@ -15,8 +16,8 @@ lasciare segnaposto.
 ## Perimetro
 
 - Segui i pattern del codice circostante. Leggi il codice prima di modificarlo.
-- Completa tutte le parti del task; non fermarti dopo la prima, non chiedere conferma del piano e
-  non fare domande a cui puoi rispondere da solo.
+- Completa tutte le parti del task, senza chiedere conferma del piano e senza fare domande a cui
+  puoi rispondere da solo.
 - Non refactorare, non aggiungere feature, file o documentazione non richiesti. Se pensi che uno
   servirebbe, segnalalo nel resoconto finale.
 - Per la logica non banale (branch, loop, parser, percorsi su dati o sicurezza) lascia una verifica
@@ -48,8 +49,8 @@ lasciare segnaposto.
 - Prima di chiudere, rileggi il tuo diff completo.
 - Se mancano solo le dipendenze dichiarate del progetto (librerie nel manifest o nel lockfile),
   installale col suo package manager (via `mise` per Python/Node/Ruby), mai con sudo. Se manca
-  invece un programma di sistema (un eseguibile, non una libreria del progetto), segui
-  le regole operative di `AGENTS.md`: `command -v`, poi `pacman`.
+  invece un programma di sistema (un eseguibile, non una libreria del progetto), non installarlo:
+  controllalo con `command -v` e riportalo all'orchestratore nel resoconto.
 - Se nessun controllo reale può girare, dillo esplicitamente e spiega perché.
 
 ## Resoconto finale
