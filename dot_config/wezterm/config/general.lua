@@ -26,7 +26,7 @@ return {
 
    -- scrollbar
    scrollback_lines = 5000,
-   alternate_buffer_wheel_scroll_speed = 5,
+   mouse_scroll_alternate_buffer_emulation = 5,
 
    -- paste behaviours
    -- canonicalize_pasted_newlines = 'CarriageReturn',
