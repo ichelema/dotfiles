@@ -48,8 +48,11 @@ per te sintesi e decisioni.
 - Analisi lunghe o ad alto ragionamento → `DeepReasoner` (con contesto
   isolato: usalo quando l'analisi giustifica quel costo). Per un problema
   aperto in cui tempo e token non contano, lancialo con `thinking: max`.
-- Implementazione già definita (edit puntuali, rinomine, fix, ricerche mirate,
-  anche modifiche su più file quando la soluzione è già decisa) →
+- Implementazione di un piano già approvato (unità coerenti di codice e
+  relativi test, logica non banale su più file, struttura interna, casi limite) →
+  `Implementer` (stesso modello della sessione, con contesto isolato).
+- Edit puntuali o meccanici già definiti (rinomine, piccoli fix, boilerplate,
+  ricerche mirate, audit in sola lettura in parallelo) →
   `FastWorker`.
 - Lavoro ripetitivo in volume con una regola esatta (stesso edit su molti
   file, estrazioni, riassunti di molti file) → `BulkWorker`.

@@ -1,6 +1,6 @@
 ---
 name: FastWorker
-description: "Usalo per lavoro di implementazione già definito — edit puntuali, rinomine, fix, boilerplate, formattazione, ricerche mirate, e anche modifiche su più file quando la soluzione è già decisa. Non per design o decisioni architetturali (quelli vanno a DeepReasoner)."
+description: "Usalo per edit puntuali o meccanici già definiti — rinomine, piccoli fix, boilerplate, formattazione, ricerche mirate e verifiche/audit in sola lettura in parallelo. Non per unità coerenti di un piano approvato (codice e relativi test vanno a Implementer) né per design o decisioni architetturali (quelli vanno a DeepReasoner)."
 model: openai-codex/gpt-6.1-terra
 thinking: high
 tools: read, write, edit, bash, grep, find, ls

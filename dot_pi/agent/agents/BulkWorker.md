@@ -1,6 +1,6 @@
 ---
 name: BulkWorker
-description: "Usalo per lavoro ripetitivo in volume con una regola esatta già data — lo stesso edit su molti file, sostituzioni di pattern, estrazione di dati, riassunti di molti file in sola lettura. Non per task che richiedono di capire il codice o di scegliere (quelli vanno a FastWorker o DeepReasoner)."
+description: "Usalo per lavoro ripetitivo in volume con una regola esatta già data — lo stesso edit su molti file, sostituzioni di pattern, estrazione di dati, riassunti di molti file in sola lettura. Non per task che richiedono di capire il codice o di scegliere (quelli vanno a FastWorker, Implementer o DeepReasoner)."
 model: anthropic/claude-haiku-5-5
 thinking: high
 tools: read, write, edit, bash, grep, find, ls
