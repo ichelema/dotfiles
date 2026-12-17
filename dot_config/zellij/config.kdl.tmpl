@@ -375,8 +375,9 @@ default_mode "locked"
 // Default: "default"
 //
 default_layout "zsh"
-// l'input resta all'host anche sul pane con una sessione annidata (VPS): Alt . g per passarlo alla guest
-nested_session_handling "never"
+// sul pane con una sessione annidata (VPS) Zellij chiede: zoom, controllo al focus o niente
+// (Esc lascia l'input all'host: Alt . g per passarlo alla guest)
+nested_session_handling "ask"
 // le notifiche arrivano già dalla desktop app (zellij terminal --background): non inoltrare OSC 9/99 a kitty, eviti i doppioni
 host_notification_protocol "off"
 
@@ -582,16 +583,7 @@ session_serialization false
 // - "disabled" (do not allow web sharing and do not permit sessions started in the terminal to opt-in to it)
 // Default: "off"
 //
-{{- if eq .chezmoi.hostname "ov-beb073" }}
-// VPS: web server raggiungibile solo via WireGuard, con certificato autofirmato
-// (fuori da chezmoi); "off" lascia vedere tutte le sessioni ai token non read-only
-web_sharing "off"
-web_server_ip "10.213.77.1"
-web_server_cert "{{ $home }}/.config/zellij/web/cert.pem"
-web_server_key "{{ $home }}/.config/zellij/web/key.pem"
-{{- else }}
 web_sharing "disabled"
-{{- end }}
 // A path to a certificate file to be used when setting up the web client to serve the
 // connection over HTTPs
 //
