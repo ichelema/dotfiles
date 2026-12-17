@@ -4,6 +4,7 @@ description: "Usalo per lavoro ripetitivo in volume con una regola esatta già d
 model: anthropic/claude-haiku-5-5
 thinking: high
 tools: read, write, edit, bash, grep, find, ls
+skills: false
 prompt_mode: append
 color: cyan
 ---
