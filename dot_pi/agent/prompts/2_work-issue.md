@@ -177,8 +177,14 @@ Obiettivo: implementare tutte le issue indicate.
 
 Sei il lead.
 
-Delega il ragionamento a DeepReasoner, l'implementazione già definita a FastWorker (se la
-sessione gira già sul modello di FastWorker, fallo tu).
+Le analisi lunghe che conviene tenere fuori dal tuo contesto vanno a DeepReasoner; le
+decisioni del piano restano tue. L'implementazione del piano che lascia aperte scelte locali va a
+Implementer, lanciato senza il parametro `model`: deve ereditare il modello della sessione.
+Quella già decisa, senza scelte aperte, va a FastWorker, salvo le modifiche piccole e già
+note, che fai tu: scrivere l'handoff e controllarlo costa quanto farle. Se la sessione gira già
+sul modello di FastWorker, fallo tu: FastWorker è lo stesso modello, e Implementer eredita il suo.
+Non delegare ciò che le istruzioni del tuo modello dicono di fare da te (concorrenza, sicurezza,
+migrazioni di dati, macchine a stati, API pubbliche).
 Il lavoro ripetitivo in volume con una regola esatta va a BulkWorker.
 Per una decisione di design con trade-off reali, chiedi lo stesso quesito anche a DeepSeek
 (stesso prompt su un'altra famiglia di modelli): lancia i due agenti nello stesso messaggio,
