@@ -212,6 +212,50 @@ Il tracker è Linear, team `ICH`: per issue, ticket e skill che chiedono il trac
   `needs-info`, `ready-for-human`, `wontfix`) non esistono: creale con `issueLabelCreate` solo se
   usi `/triage`, dopo conferma.
 
+## Memoria persistente
+
+Hindsight è la memoria a lungo termine condivisa con Claude Code. I tool sono
+`mcp__hindsight__recall`, `mcp__hindsight__retain` e `mcp__hindsight__reflect`; il bank è quello del
+progetto in cui è partita la sessione (`mcp__hindsight__get_bank` dice quale). Formato di `content`,
+`context` e `tags`, scelta del bank e guasti sono nella skill `hindsight`.
+
+- La memoria è contesto consultivo: per i fatti che cambiano valgono repository, file e
+  configurazioni correnti.
+- Se sei un subagente non usare Hindsight. L'agente principale fa il recall e copia nel prompt del
+  subagente i fatti utili, con data o fonte.
+
+### Recall a inizio task
+
+Non c'è recall automatico. Chiama `mcp__hindsight__recall` con una query breve e mirata:
+
+- prima di rispondere a domande sull'utente, sul progetto o su decisioni passate;
+- prima di un'operazione tecnica non banale su questa macchina (download, install, assunzioni su
+  path/env, rete, "prima volta che faccio X qui").
+
+Non chiamarlo per conferme, domande banali o quando il contesto contiene già la risposta. Se il
+recall non risponde, prosegui con gli strumenti locali e dillo in una riga.
+
+### Reflect
+
+Usa `mcp__hindsight__reflect` quando serve una sintesi o un giudizio su molte memorie, non il solo
+recupero ("basandoti sul lavoro precedente", "perché continuiamo ad avere questo problema"). Costa
+più di `recall`: non usarlo al suo posto.
+
+### Retain a fine task
+
+Al termine di un task significativo, valuta se il lavoro ha prodotto conoscenza durevole che meriti
+di essere persistita. Salva solo se l'informazione è verificata, non ovvia e probabilmente utile
+nelle sessioni future (decisioni con la loro motivazione, cause radice e workaround, vincoli
+specifici dell'ambiente, approcci scartati rilevanti).
+
+Non salvare: stato temporaneo, output banale, dati ricavabili dal repository, tentativi intermedi,
+duplicati.
+
+Se sì: avvisa con una frase breve, poi leggi la skill `hindsight` e chiama subito
+`mcp__hindsight__retain` col formato che indica per `content`, `context` e `tags`.
+
+Se incerto: chiedimelo con un breve riassunto di ciò che salveresti.
+
 ## Validazione
 
 Prima di considerare completato un file, esegui il validatore appropriato.

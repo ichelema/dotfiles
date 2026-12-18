@@ -7,7 +7,6 @@
   "editorPaddingX": 1,
   "enableInstallTelemetry": false,
   "extensions": [
-    "-builtin:mcp",
     "-builtin:llama.cpp"
   ],
   "enabledModels": [
