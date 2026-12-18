@@ -14,7 +14,7 @@
     "openai-codex/gpt-6.2-sol",
     "openai-codex/gpt-6.1-terra",
     "openai-codex/gpt-6-luna",
-    "openai-codex/gpt-6.2-astra",
+    "openai-codex/gpt-6.3-astra",
     "openrouter/moonshotai/kimi-k3.1-pro",
     "openrouter/z-ai/glm-5.3-flash",
     "openrouter/z-ai/glm-5.3",
@@ -44,6 +44,12 @@
       }
     }
   },
+  "notices": {
+    "cacheMisses": true,
+    "cacheWarming": true,
+    "compactionCosts": true,
+    "reasoningDrops": true
+  },
   "outputPad": 1,
   "packages": [
     "git:github.com/pasky/chrome-cdp-skill@v1.1.0",
@@ -71,7 +77,6 @@
 {{- if eq .chezmoi.os "windows" }}
   "shellPath": "D:\\msys64\\usr\\bin\\bash.exe",
 {{- end }}
-  "showCacheMissNotices": true,
   "steeringMode": "one-at-a-time",
   "terminal": {
     "images": "kitty",
