@@ -10,11 +10,12 @@ description: >-
 # Hindsight Memory System
 
 Indice: Sicurezza · Bank · Tool MCP · Retain · Il campo `context` · Regole di Tagging · Recall ·
-Reflect · Se Hindsight non risponde · Per approfondire
+Reflect · Mental model e knowledge page · Se Hindsight non risponde · Per approfondire
 
 Hindsight è la memoria a lungo termine condivisa con Claude Code: stesso server, stessi bank. In pi
 i tool arrivano dal server MCP `hindsight` definito in `~/.pi/agent/mcp.json` e si chiamano
-`mcp__hindsight__<tool>`. Non c'è nessun automatismo: recall e retain li chiami tu.
+`mcp__hindsight__<tool>`. Recall e retain li chiami tu: l'unico automatismo è il blocco dei mental
+model a inizio sessione.
 
 Ogni risultato di `recall` ha solo `id`, `fact_type`, `date` e `text`: i metadati completi di un
 fatto si leggono con `get_memory`. Non usare `uvx hindsight-embed` o `hindsight-embed memory`: se
@@ -197,6 +198,24 @@ architetturali, pattern ricorrenti, "basandoti sul lavoro precedente", "cosa dov
   "tags_match": "any"
 }
 ```
+
+## Mental model e knowledge page
+
+All'avvio di una sessione nuova l'estensione `hindsight-mental-models.ts` mette nel contesto il
+blocco «Hindsight knowledge pages»: i mental model del bank del progetto, cioè sintesi che il server
+rigenera dalle memorie. È lo stesso blocco che Claude Code riceve dal suo hook di avvio:
+l'estensione esegue lo stesso script di Trinity (`hooks/hindsight/hindsight-mm-inject.sh`).
+
+- Quali pagine: quelle elencate in `mental_models` (o `mental_models_inject_ids`) dentro
+  `hindsight.config.json` nella radice del progetto. Senza quel file valgono gli id di Trinity
+  (`user-profile`, `project-conventions`), di norma presenti solo nel bank core `trinity-project`.
+- Il blocco entra una sola volta per sessione, al primo prompt, e resta nel transcript. I subagenti
+  non lo ricevono.
+- È contesto consultivo: i fatti che cambiano si controllano nel repository.
+- Le knowledge page del bank (per esempio Feature Work, Decisions, Conventions, Components,
+  Concepts) non sono nel blocco: cercale con `search_pages` e leggile con `get_page`.
+- Se il blocco manca: il server non rispondeva all'avvio, oppure il bank del progetto non ha ancora
+  i mental model. Come crearli è in `setup.md` (vedi «Per approfondire»).
 
 ## Se Hindsight non risponde
 
