@@ -278,19 +278,14 @@ test('tool call parallele senza argomenti: ripete il passo senza streaming (Lite
 
 test('registra litellm-bridge:<nome> per ogni agente Trinity con litellm-model nel frontmatter', async ($, on) => {
   const registered: any[] = []
-  on('env.get', (_, e) => ({ value: e.name === 'TRINITY_PLUGIN_DIR' ? 'E:/trinity' : undefined }) as never)
-  on('process.run', (_, e) => {
-    if (e.argv[0] === 'bash' && String(e.argv[2]).includes('agents/*.md')) return { value: { exitCode: 0, stderr: '', stdout: [
-      '', '===agent:reviewer', '---', 'name: reviewer', 'description: >-', '  Review avversaria', '  in sola lettura.', 'model: fable', '# commento YAML: il parser lo ignora', '# litellm-model: claude-gemini-4-neon', 'litellm-model: claude-gpt-6-2-sol-xhigh', 'tools: Read, Grep, Glob, LSP, Bash, Skill, Agent, mcp__context7__query-docs, mcp__linear__get_issue', 'color: red', '---', '', 'Sei un reviewer avversario.', '',
-      '', '===agent:deep-reasoner', '---', 'name: deep-reasoner', 'description: Analisi.', 'model: fable', 'litellm-model: claude-gpt-6-2-sol-max', 'effort: max', '---', 'Ragiona a fondo.', '',
-      '', '===agent:scoper', '---', 'name: scoper', 'model: haiku', '---', 'Solo Claude.',
-    ].join('\n') } } as never
-    return { value: { exitCode: 0, stdout: 'sk-test', stderr: '' } } as never
+  trinity(on, {
+    reviewer: ['---', 'name: reviewer', 'description: >-', '  Review avversaria', '  in sola lettura.', 'model: fable', '# commento YAML: il parser lo ignora', '# litellm-model: claude-gemini-4-neon', 'litellm-model: claude-gpt-6-2-sol-xhigh', 'tools: Read, Grep, Glob, LSP, Bash, Skill, Agent, mcp__context7__query-docs, mcp__linear__get_issue', 'color: red', '---', '', 'Sei un reviewer avversario.', ''].join('\n'),
+    'deep-reasoner': ['---', 'name: deep-reasoner', 'description: Analisi.', 'model: fable', 'litellm-model: claude-gpt-6-2-sol-max', 'effort: max', '---', 'Ragiona a fondo.', ''].join('\n'),
+    scoper: ['---', 'name: scoper', 'model: haiku', '---', 'Solo Claude.'].join('\n'),
   })
   on('agent.register', (_, e) => { registered.push(e); return { value: {} } as never })
-  on('session.start', async (_, e) => ({ cwd: e.cwd }) as never)
   await $.session.start({ cwd: 'E:/wd' } as never)
-  expect(registered.map(a => a.name)).toEqual(['worker', 'reviewer', 'deep-reasoner']) // scoper senza litellm-model: ignorato
+  expect(registered.map(a => a.name)).toEqual(['worker', 'deep-reasoner', 'reviewer']) // in ordine di file; scoper senza litellm-model: ignorato
   const r = registered.find(a => a.name === 'reviewer')
   expect(r.model).toBe('claude-gpt-6-2-sol-xhigh')
   expect(r.description).toContain('[LiteLLM claude-gpt-6-2-sol-xhigh] Review avversaria in sola lettura.')
@@ -375,13 +370,19 @@ test('frontmatter: blocchi |, scalari su più righe, apici, null e liste alla st
   expect(parseFrontmatter('---\n"chiave\\q": 1\n---\n').fields).toEqual({ 'chiave\\q': 1 })
 })
 
-// Una Trinity finta con gli agenti dati: process.run risponde al ciclo su agents/*.md.
+// Una Trinity finta con gli agenti dati: fs.list e fs.read rispondono per E:/trinity/agents, con un file
+// che non è un agente in testa all'elenco. Il motore passa ai hook fs.* i path con le backslash di Windows.
+const AGENTS_DIR = 'E:/trinity/agents'
+const slash = (p: string) => p.replaceAll('\\', '/')
 const trinity = (on: any, agents: Record<string, string>) => {
   on('env.get', (_: unknown, e: any) => ({ value: e.name === 'TRINITY_PLUGIN_DIR' ? 'E:/trinity' : undefined }) as never)
-  on('process.run', (_: unknown, e: any) => {
-    if (e.argv[0] === 'bash' && String(e.argv[2]).includes('agents/*.md'))
-      return { value: { exitCode: 0, stderr: '', stdout: Object.entries(agents).map(([n, t]) => `\n===agent:${n}\n${t}\n`).join('') } } as never
-    return { value: { exitCode: 0, stdout: 'sk-test', stderr: '' } } as never
+  on('process.run', () => ({ value: { exitCode: 0, stdout: 'sk-test', stderr: '' } }) as never)
+  on('fs.list', (_: unknown, e: any) => slash(e.path) !== AGENTS_DIR ? { deny: `ENOENT: ${e.path}` } as never
+    : { value: ['a-note.txt', ...Object.keys(agents).map(n => `${n}.md`)].map(name => ({ name, kind: 'file', size: 0, mtimeMs: 0, isLink: false })) } as never)
+  on('fs.read', (_: unknown, e: any) => {
+    const path = slash(e.path)
+    const text = path.startsWith(`${AGENTS_DIR}/`) ? agents[path.slice(AGENTS_DIR.length + 1, -'.md'.length)] : undefined
+    return (text === undefined ? { deny: `ENOENT: ${e.path}` } : { value: text }) as never
   })
   on('session.start', async (_: unknown, e: any) => ({ cwd: e.cwd }) as never)
 }
@@ -407,18 +408,29 @@ test('passa al motore i campi del frontmatter che applica a un agente nativo', a
 
 test('se il motore rifiuta i campi del frontmatter il gemello resta con i campi di base e lo dice', async ($, on) => {
   const registered: any[] = []
-  trinity(on, { probe: PROBE, altro: '---\nname: altro\nlitellm-model: claude-gpt-6-2-sol-high\n---\nAltro.' })
+  trinity(on, { probe: PROBE, seguente: '---\nname: seguente\nlitellm-model: claude-gpt-6-2-sol-high\n---\nSeguente.' })
   on('agent.register', (_, e) => {
     if (e.maxTurns !== undefined) return { deny: 'maxTurns: atteso un intero positivo' } as never
     registered.push(e)
     return { value: {} } as never
   })
   await $.session.start({ cwd: 'E:/wd' } as never)
-  expect(registered.map(a => a.name)).toEqual(['worker', 'probe', 'altro']) // i gemelli seguenti si registrano
+  expect(registered.map(a => a.name)).toEqual(['worker', 'probe', 'seguente']) // i gemelli seguenti si registrano
   const p = registered.find(a => a.name === 'probe')
   expect(p.description).toContain('[litellm-bridge] campi del frontmatter rifiutati dal motore e ignorati')
   expect(p.description).toContain('maxTurns: atteso un intero positivo')
   expect(pick(p, ['permissionMode', 'maxTurns', 'hooks'])).toEqual({})
+})
+
+test('un reload della mod a metà session.start non è un errore e il modulo vecchio non chiama altro', async ($, on) => {
+  let calls = 0
+  trinity(on, { probe: PROBE })
+  on('agent.register', () => {
+    calls++
+    return { deny: 'refused: the hooks module that made the call is no longer loaded (it was reloaded or removed)' } as never
+  })
+  expect(await $.session.start({ cwd: 'E:/wd' } as never)).toEqual({ cwd: 'E:/wd' })
+  expect(calls).toBe(1) // il worker rifiutato; nessun tentativo sui gemelli
 })
 
 // Come implementer.md: senza tools (tutti quelli della mod), con esclusioni di ogni forma.

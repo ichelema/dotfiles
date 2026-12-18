@@ -113,58 +113,69 @@ export const register: Register = on => {
   let aliases: string[] | null = null // alias per l'override; null: lista non letta
 
   on('session.start', async ($, e, next) => {
-    key = (await $.process.run(['bash', '-c', 'cat ~/.litellm/master-key.txt'])).stdout.trim()
-    // Su Windows il curl nativo parte in 54 ms contro i 156 ms del build MSYS; su Linux `curl` dal PATH.
-    const root = await $.env.get('SystemRoot')
-    if (root) curl = `${root}\\System32\\curl.exe`
+    // `next` per primo: se il motore ricarica la mod mentre l'hook aspetta i processi, il modulo vecchio
+    // non deve più chiamare nulla dopo il rifiuto (vedi il catch).
+    const started = await next(e)
     try {
-      const r = await $.process.run([curl, '-sS', '-m', '5', '-H', `x-litellm-api-key: Bearer ${key}`, `${LITELLM}/v1/models`])
-      const ids: unknown[] = JSON.parse(r.stdout).data.map((m: any) => m.id)
-      const list = ids.filter((id): id is string => typeof id === 'string' && id.startsWith('claude-') && !CLAUDE.test(id))
-      aliases = list.length ? list : null
-    } catch { aliases = null }
-    await $.agent.register({
-      name: 'worker',
-      description: 'Subagente generico su un modello non-Claude via LiteLLM (predefinito GPT-6.2 Sol xhigh): secondo parere indipendente, review avversaria, analisi e implementazione.' + HINT,
-      prompt: PROMPT,
-      model: MODEL,
-      tools: DEFAULT,
-    })
-    // Agenti Trinity con `litellm-model:` nel frontmatter → gemello litellm-bridge:<nome>: stesso prompt,
-    // descrizione e tool, modello LiteLLM (l'effort viene dal suffisso dell'alias, es. -sol-xhigh), e i campi
-    // del frontmatter che il motore applica come a un agente nativo (ENGINE_FIELDS).
-    // Tool senza schema nella mod (MCP fuori da TOOLS) vengono scartati: il modello non potrebbe chiamarli.
-    const dir = await $.env.get('TRINITY_PLUGIN_DIR')
-    if (dir) {
-      const out = (await $.process.run(['bash', '-c', 'for f in "$0"/agents/*.md; do printf "\\n===agent:%s\\n" "$(basename "$f" .md)"; cat "$f"; done', dir])).stdout
-      for (const chunk of out.split('\n===agent:').slice(1)) {
-        const nl = chunk.indexOf('\n')
-        const name = chunk.slice(0, nl).trim()
-        const { fields, body } = parseFrontmatter(chunk.slice(nl + 1))
-        const model = fields['litellm-model']
-        if (typeof model !== 'string' || !model) continue
-        const wanted = fields.tools != null ? toList(fields.tools).map(String) : DEFAULT
-        const off = disallowed(fields.disallowedTools != null ? toList(fields.disallowedTools).map(String) : [])
-        const tools = TOOLS.map(t => t.name).filter(t => (wanted.includes(t) || t === 'SubagentHandback') && !off(t))
-        AGENTS[`litellm-bridge:${name}`] = { prompt: body, tools }
-        const spec = {
-          name,
-          description: `[LiteLLM ${model}] ${String(fields.description ?? '')} Usalo solo quando il command o l'utente chiede esplicitamente un modello non-Claude; altrimenti usa trinity:${name}.${HINT}`,
-          prompt: body,
-          model,
-          tools,
-        }
-        try {
-          await $.agent.register({ ...spec, ...engineFields(fields) } as typeof spec)
-        } catch (err) {
-          // Il motore rifiuta lo spec se un campo non passa il suo schema: il gemello resta, con i soli campi
-          // di base e la ragione nella descrizione, e i gemelli seguenti si registrano lo stesso.
-          const why = String(err instanceof Error ? err.message : err).slice(0, 300)
-          await $.agent.register({ ...spec, description: `${spec.description} ${ERR(`campi del frontmatter rifiutati dal motore e ignorati: ${why}`)}` })
+      key = (await $.process.run(['bash', '-c', 'cat ~/.litellm/master-key.txt'])).stdout.trim()
+      // Su Windows il curl nativo parte in 54 ms contro i 156 ms del build MSYS; su Linux `curl` dal PATH.
+      const root = await $.env.get('SystemRoot')
+      if (root) curl = `${root}\\System32\\curl.exe`
+      try {
+        const r = await $.process.run([curl, '-sS', '-m', '5', '-H', `x-litellm-api-key: Bearer ${key}`, `${LITELLM}/v1/models`])
+        const ids: unknown[] = JSON.parse(r.stdout).data.map((m: any) => m.id)
+        const list = ids.filter((id): id is string => typeof id === 'string' && id.startsWith('claude-') && !CLAUDE.test(id))
+        aliases = list.length ? list : null
+      } catch { aliases = null }
+      await $.agent.register({
+        name: 'worker',
+        description: 'Subagente generico su un modello non-Claude via LiteLLM (predefinito GPT-6.2 Sol xhigh): secondo parere indipendente, review avversaria, analisi e implementazione.' + HINT,
+        prompt: PROMPT,
+        model: MODEL,
+        tools: DEFAULT,
+      })
+      // Agenti Trinity con `litellm-model:` nel frontmatter → gemello litellm-bridge:<nome>: stesso prompt,
+      // descrizione e tool, modello LiteLLM (l'effort viene dal suffisso dell'alias, es. -sol-xhigh), e i campi
+      // del frontmatter che il motore applica come a un agente nativo (ENGINE_FIELDS).
+      // Tool senza schema nella mod (MCP fuori da TOOLS) vengono scartati: il modello non potrebbe chiamarli.
+      // Lettura con $.fs e non con un ciclo bash: il ciclo costava 3,3 s di avvio, la finestra in cui un reload
+      // della mod rende inutile il lavoro.
+      const dir = await $.env.get('TRINITY_PLUGIN_DIR')
+      if (dir) {
+        const files = (await $.fs.list(`${dir}/agents`)).filter(f => f.kind === 'file' && f.name.endsWith('.md')).map(f => f.name).sort()
+        for (const file of files) {
+          const name = file.slice(0, -'.md'.length)
+          const { fields, body } = parseFrontmatter(await $.fs.read(`${dir}/agents/${file}`))
+          const model = fields['litellm-model']
+          if (typeof model !== 'string' || !model) continue
+          const wanted = fields.tools != null ? toList(fields.tools).map(String) : DEFAULT
+          const off = disallowed(fields.disallowedTools != null ? toList(fields.disallowedTools).map(String) : [])
+          const tools = TOOLS.map(t => t.name).filter(t => (wanted.includes(t) || t === 'SubagentHandback') && !off(t))
+          AGENTS[`litellm-bridge:${name}`] = { prompt: body, tools }
+          const spec = {
+            name,
+            description: `[LiteLLM ${model}] ${String(fields.description ?? '')} Usalo solo quando il command o l'utente chiede esplicitamente un modello non-Claude; altrimenti usa trinity:${name}.${HINT}`,
+            prompt: body,
+            model,
+            tools,
+          }
+          try {
+            await $.agent.register({ ...spec, ...engineFields(fields) } as typeof spec)
+          } catch (err) {
+            // Il motore rifiuta lo spec se un campo non passa il suo schema: il gemello resta, con i soli campi
+            // di base e la ragione nella descrizione, e i gemelli seguenti si registrano lo stesso.
+            const why = String(err instanceof Error ? err.message : err).slice(0, 300)
+            await $.agent.register({ ...spec, description: `${spec.description} ${ERR(`campi del frontmatter rifiutati dal motore e ignorati: ${why}`)}` })
+          }
         }
       }
+    } catch (err) {
+      // Reload della mod a metà hook (plugin sincronizzati, worker riavviato): il motore rifiuta le chiamate
+      // del modulo vecchio e ripete session.start sul nuovo, che registra di nuovo gli agenti. Il rifiuto non
+      // è un errore: senza questo catch il motore mostra "session.start hook skipped" a inizio sessione.
+      if (!String(err instanceof Error ? err.message : err).includes('no longer loaded')) throw err
     }
-    return next(e)
+    return started
   })
 
   on('turn.step', async function* ($, e, next) {
