@@ -145,6 +145,18 @@ local function scrollback_in_editor(window, pane)
    }), pane)
 end
 
+-- CTRL+ALT+freccia: cambia pane se c'è un vicino in quella direzione, altrimenti manda il tasto
+-- all'app (sway in termway, tab twd a pane singolo, usa CTRL+ALT+frecce)
+local function pane_or_app(direction, key)
+   return wezterm.action_callback(function(window, pane)
+      if pane:tab():get_pane_direction(direction) then
+         window:perform_action(act.ActivatePaneDirection(direction), pane)
+      else
+         window:perform_action(act.SendKey({ key = key, mods = 'CTRL|ALT' }), pane)
+      end
+   end)
+end
+
 local copy_mode = wezterm.gui.default_key_tables().copy_mode
 
 table.insert(copy_mode, {
@@ -173,6 +185,8 @@ local keys = {
 
     -- forza Ctrl+Space come sequenza CSI-u esplicita (ConPTY-safe) per il completamento Neovim
     { key="Space", mods="CTRL", action=act.SendString('\x1b[32;5u') },
+    -- in legacy Ctrl+Alt+Space diventa ESC NUL, che termway scarta: sway in termway (twd) non vede $mod+space
+    { key="Space", mods="CTRL|ALT", action=act.SendString('\x1b[32;7u') },
     { key="Enter", mods="CTRL", action=act.SendString('\x1b[13;5u') },
     -- in legacy Ctrl+Alt+Invio diventa ESC \r e il Ctrl si perde: sway in termway (twd) non vede $mod+Return
     { key="Enter", mods="CTRL|ALT", action=act.SendString('\x1b[13;7u') },
@@ -191,10 +205,10 @@ local keys = {
     { key = 'DownArrow',  mods = 'LEADER', action = act.Multiple({ act.ActivatePaneDirection('Down'),  sticky_table('pane', TABLE_TIMEOUT) }) },
 
     -- pane: CTRL+ALT+frecce sposta il focus (diretto, senza leader); ALT+SHIFT+frecce è usato dal sistema
-    { key = 'LeftArrow',  mods = 'CTRL|ALT', action = act.ActivatePaneDirection('Left') },
-    { key = 'RightArrow', mods = 'CTRL|ALT', action = act.ActivatePaneDirection('Right') },
-    { key = 'UpArrow',    mods = 'CTRL|ALT', action = act.ActivatePaneDirection('Up') },
-    { key = 'DownArrow',  mods = 'CTRL|ALT', action = act.ActivatePaneDirection('Down') },
+    { key = 'LeftArrow',  mods = 'CTRL|ALT', action = pane_or_app('Left', 'LeftArrow') },
+    { key = 'RightArrow', mods = 'CTRL|ALT', action = pane_or_app('Right', 'RightArrow') },
+    { key = 'UpArrow',    mods = 'CTRL|ALT', action = pane_or_app('Up', 'UpArrow') },
+    { key = 'DownArrow',  mods = 'CTRL|ALT', action = pane_or_app('Down', 'DownArrow') },
 
     -- tab: CTRL+Tab / CTRL+SHIFT+Tab
     { key = 'Tab', mods = 'CTRL',       action = act.ActivateTabRelative(1) },
