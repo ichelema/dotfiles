@@ -174,6 +174,8 @@ local keys = {
     -- forza Ctrl+Space come sequenza CSI-u esplicita (ConPTY-safe) per il completamento Neovim
     { key="Space", mods="CTRL", action=act.SendString('\x1b[32;5u') },
     { key="Enter", mods="CTRL", action=act.SendString('\x1b[13;5u') },
+    -- in legacy Ctrl+Alt+Invio diventa ESC \r e il Ctrl si perde: sway in termway (twd) non vede $mod+Return
+    { key="Enter", mods="CTRL|ALT", action=act.SendString('\x1b[13;7u') },
 
     -- aree: LEADER (ALT+/) + lettera apre la key table, sticky come prima
     -- LEADER → p pane · t tabs · w workspace · z font
