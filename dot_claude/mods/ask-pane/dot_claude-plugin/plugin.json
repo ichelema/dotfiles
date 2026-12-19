@@ -1,0 +1,8 @@
+{
+  "name": "ask-pane",
+  "version": "0.1.0",
+  "description": "Mostra le domande di AskUserQuestion in un pannello laterale invece che nel dialog, così la chat resta visibile",
+  "license": "MIT",
+  "keywords": ["mod", "function-hooks", "AskUserQuestion", "pane"],
+  "types": "./types/index.d.ts"
+}
