@@ -1,0 +1,108 @@
+# Menu di wlr-which-key per sway dentro termway (twd), aperto con ctrl+alt+/.
+# Dopo ctrl+alt+/ bastano lettere semplici: passano da wezterm e termway senza conflitti.
+
+# Nord, come il resto di sway-termway
+font: FiraCode Nerd Font Propo 11
+background: "#2e3440f0"
+color: "#d8dee9"
+border: "#88c0d0"
+separator: " ➜ "
+border_width: 2
+corner_r: 8
+padding: 14
+rows_per_column: 8
+column_padding: 28
+anchor: center
+
+menu:
+  - key: Return
+    desc: Terminale
+    cmd: kitty
+  - key: space
+    desc: Applicazioni
+    cmd: rofi -show drun -theme ~/.config/sway-termway/rofi-nord.rasi
+  - key: p
+    desc: Screenshot area
+    cmd: grim -g "$(slurp)" - | ADW_DEBUG_COLOR_SCHEME=prefer-dark satty --filename - --output-filename ~/Immagini/screenshot-%Y%m%d-%H%M%S.png
+
+  - key: l
+    desc: Layout
+    submenu:
+      - key: b
+        desc: Prossima affiancata
+        cmd: swaymsg splith
+      - key: v
+        desc: Prossima sotto
+        cmd: swaymsg splitv
+      - key: g
+        desc: Inverti affiancate/sotto
+        cmd: swaymsg layout toggle split
+      - key: s
+        desc: Impilate
+        cmd: swaymsg layout stacking
+      - key: t
+        desc: Schede
+        cmd: swaymsg layout tabbed
+
+  - key: f
+    desc: Finestra
+    submenu:
+      - key: z
+        desc: Schermo intero
+        cmd: swaymsg fullscreen toggle
+      - key: f
+        desc: Flottante sì/no
+        cmd: swaymsg floating toggle
+      - key: a
+        desc: Focus flottanti/griglia
+        cmd: swaymsg focus mode_toggle
+      - key: m
+        desc: Sposta (frecce, Esc esce)
+        cmd: swaymsg mode sposta
+      - key: r
+        desc: Ridimensiona (frecce, Esc esce)
+        cmd: swaymsg mode resize
+      - key: q
+        desc: Chiudi
+        cmd: swaymsg kill
+
+  - key: w
+    desc: Workspace
+    submenu:
+      - key: "1"
+        desc: Vai al 1
+        cmd: swaymsg workspace number 1
+      - key: "2"
+        desc: Vai al 2
+        cmd: swaymsg workspace number 2
+      - key: "3"
+        desc: Vai al 3
+        cmd: swaymsg workspace number 3
+      - key: "4"
+        desc: Vai al 4
+        cmd: swaymsg workspace number 4
+      - key: m
+        desc: Manda la finestra al…
+        submenu:
+          - key: "1"
+            desc: Workspace 1
+            cmd: swaymsg move container to workspace number 1
+          - key: "2"
+            desc: Workspace 2
+            cmd: swaymsg move container to workspace number 2
+          - key: "3"
+            desc: Workspace 3
+            cmd: swaymsg move container to workspace number 3
+          - key: "4"
+            desc: Workspace 4
+            cmd: swaymsg move container to workspace number 4
+
+  - key: s
+    desc: Sway
+    submenu:
+      - key: r
+        desc: Ricarica configurazione
+        cmd: swaymsg reload
+      - key: e
+        desc: Esci (chiude anche termway)
+        cmd: swaymsg exit

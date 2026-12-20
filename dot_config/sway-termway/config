@@ -53,6 +53,8 @@ bindsym $mod+Return exec $term
 bindsym $mod+space exec $menu
 bindsym $mod+d exec $menu
 bindsym $mod+q kill
+# Menu di tutte le azioni (wlr-which-key): ctrl+alt+/ e poi lettere semplici
+bindsym $mod+slash exec wlr-which-key ~/.config/sway-termway/which-key.yaml
 # Screenshot di un'area: selezioni col mouse, si apre satty per annotare e salvare
 # (ctrl+s salva in ~/Immagini). La clipboard del PC non riceve immagini: termway passa solo testo.
 # Unica eccezione a ctrl+alt: ctrl+shift+p, scelto dall'utente (lo toglie alle app dentro sway).
