@@ -22,7 +22,7 @@ return {
    status_update_interval = 1000,
 
    -- keyboard: protocollo Kitty, fa arrivare <C-Space> reale a Neovim/app
-   -- enable_kitty_keyboard = true,
+   enable_kitty_keyboard = true,
 
    -- scrollbar
    scrollback_lines = 5000,
