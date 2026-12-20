@@ -20,6 +20,9 @@ test('queue: deny after the hold, Yes runs in bash, No drops, a failure stays un
   })
   on('tool.call', () => ({ result: { ran: true } as never }))
   await $.session.start({ cwd: '/w', surface: 'terminal', isInteractive: true } as never)
+  // OSC 7501 program status: the last one written, for kitty and zj-radar
+  const status = () => ran.filter((a) => a[0] === 'sh').at(-1)?.at(-1)
+  expect(status()).toBe('state=idle')
 
   const call = async (command: string) => {
     const r = $.tool.call({ tool: 'Bash', tool_use_id: command, command } as never)
@@ -32,6 +35,7 @@ test('queue: deny after the hold, Yes runs in bash, No drops, a failure stays un
   expect(await call('git reset --hard')).toMatchObject({ deny: expect.stringContaining('queued this command as #3') })
   const didRun = (command: string) => ran.some((a) => a[0] === 'bash' && a[1] === '-c' && a[2] === command)
   expect(didRun('rm -rf build')).toBe(false) // measured, not run
+  expect(status()).toBe('state=blocked:kind=permission')
 
   const ui = await $.ui.mount({
     plugin: 'blast-radius', surface: 'terminal', component: 'Pane', requestId: 'blast-radius',
@@ -63,5 +67,6 @@ test('queue: deny after the hold, Yes runs in bash, No drops, a failure stays un
   await ui.press({ key: 'dismiss3' })
   expect(ran.filter((a) => a[1] === '-c' && a[2] === 'git reset --hard')).toHaveLength(1)
   expect(await shown(/git reset --hard/)).toBeUndefined()
+  expect(status()).toBe('state=idle')
   await ui.unmount()
 })

@@ -45,9 +45,33 @@ const tmpPrefixes = ["~/.claude/tmp/", "$HOME/.claude/tmp/", "${HOME}/.claude/tm
 const REVIEW_TMP = /(^|\/)\.claude\/worktrees\/review\+[^/]+\/\.review-tmp(\/|$)/;
 let isCaseless = false; // Windows paths: HOME may come lowercased (e:\msys64\home\sphynx)
 
+// Program status (OSC 7501) for the tab or pane, read by kitty and by
+// zj-radar in Zellij: blocked while commands wait in the queue, idle when it
+// empties. Its own id keeps it beside Claude Code's entry, which goes on
+// working after the hold, so the pane keeps asking for the user.
+// The child has no controlling terminal: it climbs to the first ancestor with
+// a TTY (claude) and writes there. Outside kitty and Zellij it does nothing.
+const PROGRAM_STATUS = String.raw`
+[ -n "$ZELLIJ" ] || [ -n "$KITTY_WINDOW_ID" ] || [ "$TERM" = xterm-kitty ] || exit 0
+state=$1 pid=$$
+while [ "$pid" -gt 1 ]; do
+  set -- $(ps -o tty=,ppid= -p "$pid")
+  [ $# -eq 2 ] || exit 0
+  if [ "$1" != "?" ]; then
+    printf '\033]7501;id=blast-radius:%s:app=blast-radius\007' "$state" >"/dev/$1" 2>/dev/null
+    exit 0
+  fi
+  pid=$2
+done
+`;
+
 export function register(on) {
   on("session.start", async ($, e, next) => {
     isInteractive = e.isInteractive;
+    // After a reload or restart the queue starts empty: clear a stale "blocked".
+    if (isInteractive) {
+      await programStatus($, "state=idle");
+    }
     try {
       const home = (await $.env.get("HOME"))?.replace(/\\/g, "/");
       if (home) {
@@ -157,6 +181,11 @@ async function showQueue($, focus) {
     where = opened.isPlaced ? "pane" : "band";
   }
   $.ui.invalidate("ui.render");
+  await programStatus($, queue.length === 0 ? "state=idle" : "state=blocked:kind=permission");
+}
+
+function programStatus($, state) {
+  return $.process.run(["sh", "-c", PROGRAM_STATUS, "blast-radius", state], { timeoutMs: 5000 }).catch(() => undefined);
 }
 
 // ---- What counts as risky -------------------------------------------------
