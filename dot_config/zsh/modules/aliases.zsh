@@ -34,5 +34,5 @@ alias updatedb='updatedb --localpaths="/ /d/AI/Claude/Trinity" --prunepaths="/tm
 # --- notebooklm (Google NotebookLM CLI, exe-free, proxy Eni) ---
 alias notebooklm='/d/AI/tools/notebooklm-data/notebooklm'
 
-# --- nvim con la chiave della VPS caricata nell'agent MSYS2 (~/.ssh/agent.sock) ---
-alias nvim_ssh='SSH_AUTH_SOCK=$HOME/.ssh/agent.sock ssh-add -t 1h ~/.ssh/infomaniak_vps && SSH_AUTH_SOCK=$HOME/.ssh/agent.sock nvim'
+# --- nvim della VPS con la UI locale: tunnel TCP e --remote-ui (:connect ssh:// non va su Windows) ---
+alias nvim_ssh='ssh -f -o ExitOnForwardFailure=yes -L 127.0.0.1:6666:127.0.0.1:6666 infomaniak "nvim --headless --listen 127.0.0.1:6666" && nvim --remote-ui --server 127.0.0.1:6666'
