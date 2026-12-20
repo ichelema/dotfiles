@@ -1,7 +1,35 @@
 import { atom, read, update } from 'claude-code'
-import type { Register } from 'claude-code'
+import type { EngineInterface, Register } from 'claude-code'
 
 import type { Ask, Question } from '../types'
+
+// Il PreToolUse classico (`kitty-status.sh question`, OSC 7501) gira sotto i
+// tool.call dei plugin: quando il pannello risponde al posto del dialog non
+// parte, quindi lo stato del tab kitty (program status) lo scrive la mod.
+// Il figlio non ha un terminale di controllo: risale i processi fino al primo
+// con un TTY (claude) e scrive lì. Fuori da kitty non fa nulla.
+const KITTY_STATUS = String.raw`
+[ -n "$KITTY_WINDOW_ID" ] || [ "$TERM" = xterm-kitty ] || exit 0
+state=$1 pid=$$
+while [ "$pid" -gt 1 ]; do
+  set -- $(ps -o tty=,ppid= -p "$pid")
+  [ $# -eq 2 ] || exit 0
+  if [ "$1" != "?" ]; then
+    printf '\033]7501;%s:app=claude\007' "$state" >"/dev/$1" 2>/dev/null
+    exit 0
+  fi
+  pid=$2
+done
+`
+const STATES = {
+  question: 'state=blocked:kind=question',
+  working: 'state=working',
+} as const
+
+const kittyStatus = ($: EngineInterface, state: keyof typeof STATES) =>
+  $.process
+    .run(['sh', '-c', KITTY_STATUS, 'ask-pane', STATES[state]])
+    .catch(() => undefined)
 
 const PANE = 'ask-pane'
 // Stretto, così la chat accanto tiene la larghezza per tabelle e report.
@@ -50,6 +78,7 @@ export const register: Register = on => {
     isAsking = true
     try {
       await update($, ask, () => ({ questions, picks: questions.map(() => []) }))
+      await kittyStatus($, 'question')
       const opened = await $.ui.open({
         id: PANE,
         title: questions[0]?.header || 'Domanda',
@@ -65,6 +94,7 @@ export const register: Register = on => {
       }
       if (!isAnswers(opened.value)) return next(e)
 
+      await kittyStatus($, 'working')
       return { result: { questions, answers: opened.value } }
     } finally {
       isAsking = false

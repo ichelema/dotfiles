@@ -55,9 +55,29 @@ const engine = (on: any) => {
     return { value: undefined }
   })
   on('tool.call', () => ({ result: 'dialog' }))
+  on('process.run', (_: unknown, e: { argv: readonly string[] }) => {
+    statuses.push(e.argv.at(-1)!)
+    return { value: { exitCode: 0, stdout: '', stderr: '' } }
+  })
 
   return isOpen
 }
+
+let statuses: string[] = []
+
+test('segnala a kitty la domanda (OSC 7501) e poi la ripresa', async ($, on) => {
+  statuses = []
+  const isOpen = engine(on)
+  const call = $.tool.call({ tool: 'AskUserQuestion', questions: ONE })
+  await isOpen
+  expect(statuses).toEqual(['state=blocked:kind=question'])
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui.press({ key: 'q0-o0' })
+  await ui.unmount()
+  await call
+  expect(statuses).toEqual(['state=blocked:kind=question', 'state=working'])
+})
 
 for (const surface of ['terminal', 'desktop'] as const) {
   test(`un clic nel pannello risponde al tool (${surface})`, async ($, on) => {
