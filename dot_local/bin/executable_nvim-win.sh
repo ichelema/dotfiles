@@ -10,12 +10,6 @@ nvim_win="/c/Appl/Neovim/bin/nvim.exe"
 # e l'fs watcher fallisce con ENOENT (nvim-tree, gitsigns, fugitive).
 git_win="/c/Appl/cmder/vendor/git-for-windows/cmd"
 
-# :connect ssh:// usa l'ssh MSYS2 con BatchMode=yes: la chiave con passphrase
-# deve gia' stare in un agent. L'ssh MSYS2 non raggiunge l'agent di WezTerm
-# (SSH_AUTH_SOCK ereditato), quindi passa l'agent MSYS2 se il socket esiste.
-agent_sock="$HOME/.ssh/agent.sock"
-[[ -S $agent_sock ]] && export SSH_AUTH_SOCK="$agent_sock"
-
 exec env \
   -u XDG_CONFIG_HOME \
   -u XDG_DATA_HOME \
