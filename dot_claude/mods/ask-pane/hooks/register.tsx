@@ -5,17 +5,18 @@ import type { Ask, Question } from '../types'
 
 // Il PreToolUse classico (`kitty-status.sh question`, OSC 7501) gira sotto i
 // tool.call dei plugin: quando il pannello risponde al posto del dialog non
-// parte, quindi lo stato del tab kitty (program status) lo scrive la mod.
+// parte, quindi lo stato (program status di kitty e Zellij, letto da zj-radar)
+// lo scrive la mod, con lo stesso app di Claude Code per sostituirne la voce.
 // Il figlio non ha un terminale di controllo: risale i processi fino al primo
-// con un TTY (claude) e scrive lì. Fuori da kitty non fa nulla.
-const KITTY_STATUS = String.raw`
-[ -n "$KITTY_WINDOW_ID" ] || [ "$TERM" = xterm-kitty ] || exit 0
+// con un TTY (claude) e scrive lì. Fuori da kitty e Zellij non fa nulla.
+const PROGRAM_STATUS = String.raw`
+[ -n "$ZELLIJ" ] || [ -n "$KITTY_WINDOW_ID" ] || [ "$TERM" = xterm-kitty ] || exit 0
 state=$1 pid=$$
 while [ "$pid" -gt 1 ]; do
   set -- $(ps -o tty=,ppid= -p "$pid")
   [ $# -eq 2 ] || exit 0
   if [ "$1" != "?" ]; then
-    printf '\033]7501;%s:app=claude\007' "$state" >"/dev/$1" 2>/dev/null
+    printf '\033]7501;%s:app=claude-code\007' "$state" >"/dev/$1" 2>/dev/null
     exit 0
   fi
   pid=$2
@@ -26,9 +27,9 @@ const STATES = {
   working: 'state=working',
 } as const
 
-const kittyStatus = ($: EngineInterface, state: keyof typeof STATES) =>
+const programStatus = ($: EngineInterface, state: keyof typeof STATES) =>
   $.process
-    .run(['sh', '-c', KITTY_STATUS, 'ask-pane', STATES[state]])
+    .run(['sh', '-c', PROGRAM_STATUS, 'ask-pane', STATES[state]])
     .catch(() => undefined)
 
 const PANE = 'ask-pane'
@@ -78,7 +79,7 @@ export const register: Register = on => {
     isAsking = true
     try {
       await update($, ask, () => ({ questions, picks: questions.map(() => []) }))
-      await kittyStatus($, 'question')
+      await programStatus($, 'question')
       const opened = await $.ui.open({
         id: PANE,
         title: questions[0]?.header || 'Domanda',
@@ -94,7 +95,7 @@ export const register: Register = on => {
       }
       if (!isAnswers(opened.value)) return next(e)
 
-      await kittyStatus($, 'working')
+      await programStatus($, 'working')
       return { result: { questions, answers: opened.value } }
     } finally {
       isAsking = false

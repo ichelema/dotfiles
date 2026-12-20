@@ -65,7 +65,7 @@ const engine = (on: any) => {
 
 let statuses: string[] = []
 
-test('segnala a kitty la domanda (OSC 7501) e poi la ripresa', async ($, on) => {
+test('segnala la domanda con OSC 7501 (kitty, Zellij) e poi la ripresa', async ($, on) => {
   statuses = []
   const isOpen = engine(on)
   const call = $.tool.call({ tool: 'AskUserQuestion', questions: ONE })
