@@ -29,8 +29,8 @@ client.urgent           $urgent  $urgent  $bg    $urgent    $urgent
 exec ~/.config/sway-termway/layout-border
 
 # Trasparenza fissa di tutte le finestre (rendering software: un po' più di CPU)
-for_window [app_id=".*"] opacity 0.9
-for_window [class=".*"] opacity 0.9
+for_window [app_id=".*"] opacity 0.95
+for_window [class=".*"] opacity 0.95
 
 # Editor degli screenshot sempre flottante (stesso app_id della regola in Hyprland),
 # con barra del titolo per trascinarlo, 20% più grande della sua dimensione e centrato
