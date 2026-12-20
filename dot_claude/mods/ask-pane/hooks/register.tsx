@@ -93,18 +93,42 @@ export const register: Register = on => {
           if (isTyped) return p.includes(label) ? p : [...p, label]
           return p.includes(label) ? p.filter(x => x !== label) : [...p, label]
         })
-        changed = { ...a, picks }
+        // Scelta singola: passa al tab dopo, come il dialog standard.
+        const tab =
+          !multi && qi < a.questions.length - 1 ? qi + 1 : (a.tab ?? 0)
+        changed = { ...a, picks, tab }
         return changed
       })
       if (changed && answersOnClick(changed)) await submit(changed)
     }
 
+    const showTab = (tab: number) =>
+      update($, ask, a => (a ? { ...a, tab } : a))
+
     const isComplete = answersOf(current) !== undefined
-    const hasHotkeys = current.questions.length === 1
+    const last = current.questions.length - 1
+    const tab = Math.min(Math.max(current.tab ?? 0, 0), last)
+    const visible = current.questions
+      .map((q, qi) => ({ q, qi }))
+      .filter(({ qi }) => qi === tab)
 
     return (
       <Box flexDirection="column" gap={1}>
-        {current.questions.map((q, qi) => (
+        {last > 0 && (
+          <Box flexDirection="row" flexWrap="wrap" gap={1}>
+            {current.questions.map((q, qi) => (
+              <Button
+                key={`tab-${qi}`}
+                variant={qi === tab ? 'primary' : 'secondary'}
+                dimColor={qi === tab ? undefined : true}
+                onPress={() => showTab(qi)}
+              >
+                {`${current.picks[qi]?.length ? '✓ ' : ''}${q.header || qi + 1}`}
+              </Button>
+            ))}
+          </Box>
+        )}
+        {visible.map(({ q, qi }) => (
           <Box flexDirection="column">
             <Text bold color="permission">
               {q.header}
@@ -124,9 +148,9 @@ export const register: Register = on => {
                 <Box flexDirection="column">
                   <Button
                     key={`q${qi}-o${oi}`}
-                    hotkey={hasHotkeys ? String(oi + 1) : undefined}
-                    plain={hasHotkeys ? true : undefined}
-                    autoFocus={qi === 0 && oi === 0 ? true : undefined}
+                    hotkey={String(oi + 1)}
+                    plain
+                    autoFocus={oi === 0 ? true : undefined}
                     onPress={() => choose(qi, o.label, false)}
                   >
                     {`${mark}${o.label}`}

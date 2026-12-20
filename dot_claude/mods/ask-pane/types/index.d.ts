@@ -9,7 +9,7 @@ export type Question = {
 }
 
 /** La domanda in attesa nel pannello e le scelte fatte finora, una lista per domanda. */
-export type Ask = { questions: Question[]; picks: string[][] }
+export type Ask = { questions: Question[]; picks: string[][]; tab?: number }
 
 declare module 'claude-code' {
   interface PluginState {

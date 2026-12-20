@@ -109,6 +109,30 @@ for (const surface of ['terminal', 'desktop'] as const) {
   })
 }
 
+test('più domande: una per tab, la scelta passa al tab dopo', async ($, on) => {
+  const isOpen = engine(on)
+  const TWO = [...ONE, { ...ONE[0]!, question: 'Committare?', header: 'Commit' }]
+  const call = $.tool.call({ tool: 'AskUserQuestion', questions: TWO })
+  await isOpen
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /Committare/ })).toBeUndefined()
+  await ui.press({ key: 'q0-o0' })
+  expect(await ui.find({ type: 'Text', text: /Fixare i finding/ })).toBeUndefined()
+  await ui.press({ key: 'q1-o1' })
+  await ui.press({ key: 'tab-0' })
+  expect((await ui.find({ type: 'Text', text: /Fixare i finding/ }))?.text).toBe(
+    'Fixare i finding?',
+  )
+  await ui.press({ key: 'submit' })
+  await ui.unmount()
+
+  expect((await call).result).toEqual({
+    questions: TWO,
+    answers: { 'Fixare i finding?': 'Fixa tutti', 'Committare?': 'Non fixare' },
+  })
+})
+
 test('terminale stretto: torna al dialog standard', async ($, on) => {
   on('ui.open', () => ({
     value: { isPlaced: false, reason: 'below 144 columns' },
