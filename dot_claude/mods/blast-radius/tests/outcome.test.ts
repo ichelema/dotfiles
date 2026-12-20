@@ -22,7 +22,7 @@ test('outcome: Yes/No reach the agent with the next tool result or prompt, once'
   const call = async (command: string, extra = {}) => {
     const r = $.tool.call({ tool: 'Bash', tool_use_id: command, command, ...extra } as never)
     await clock.settle()
-    await clock.advance(5000)
+    await clock.advance(9000)
     return r
   }
   await call('rm -rf build')

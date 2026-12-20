@@ -20,8 +20,9 @@ const PANE_ID = "blast-radius";
 const LIST_MAX = 10;
 const RUN_LIMIT_MS = 10 * 60 * 1000; // ceiling of $.process.run
 // How long a risky call waits for Yes/No before it is refused and stays queued.
-// Well under the hook's 10 s budget: past that, the engine runs the call itself.
-const HOLD_MS = 5000;
+// Under the hook's 10 s budget (the sleep counts in it): past that, the engine
+// would run the call itself, so the hook's .catch refuses it instead.
+const HOLD_MS = 9000;
 
 // Commands waiting for Yes/No, oldest first. A risky call lands here and is
 // held HOLD_MS; then it is refused and waits here for Yes (run in bash) or No.
@@ -147,6 +148,19 @@ export function register(on) {
     return {
       deny: `Blast Radius queued this command as #${item.id}: the user did not answer within ${HOLD_MS / 1000} seconds, and runs it by hand (Yes) or drops it (No). It would: ${report.summary}. Do not retry it and do not assume it ran; go on with the rest of the task. The user's answer reaches you later, with a tool result or the next prompt.`,
     };
+  }).catch(($, e, next) => {
+    // The hold overran the hook's budget or the hook threw: without this the
+    // engine would run the risky command. A Yes already let it through.
+    if (next.called) {
+      return next(e);
+    }
+    // A press from now on runs the queued command from the mod.
+    for (const item of queue) {
+      if (item.command === String(e.command ?? "")) {
+        item.held = null;
+      }
+    }
+    return { deny: "Blast Radius: the hold on this risky command ran past the hook's time limit, so it was refused and did not run. If it is in the Blast Radius queue, the user runs it (Yes) or drops it (No). Do not retry it." };
   });
 
   on("prompt.submit", ($, e, next) => (outcomes.length === 0 ? next(e) : next({ ...e, context: [...(e.context ?? []), takeOutcomes()] })));

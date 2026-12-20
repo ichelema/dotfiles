@@ -27,7 +27,7 @@ test('queue: deny after the hold, Yes runs in bash, No drops, a failure stays un
   const call = async (command: string) => {
     const r = $.tool.call({ tool: 'Bash', tool_use_id: command, command } as never)
     await clock.settle()
-    await clock.advance(5000)
+    await clock.advance(9000)
     return r
   }
   expect(await call('rm -rf build')).toMatchObject({ deny: expect.stringContaining('queued this command as #1') })

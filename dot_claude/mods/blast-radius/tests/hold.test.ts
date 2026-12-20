@@ -52,10 +52,31 @@ test('hold: Yes or No within the hold answers the call itself', async ($, on) =>
   // Past the hold: refused and queued, and a later Yes runs it from the mod
   const late = start('git reset --hard')
   await clock.settle()
-  await clock.advance(5000)
+  await clock.advance(9000)
   expect(await late).toMatchObject({ deny: expect.stringContaining('queued this command as #3') })
   ui = await pane()
   await ui.press({ key: 'yes3' })
   expect(modRan('git reset --hard')).toBe(true)
   await ui.unmount()
+})
+
+// A hook that fails or overruns its budget would let the engine run the risky
+// command: the .catch refuses it instead.
+test('hold: a failing hook refuses the risky command instead of running it', async ($, on) => {
+  on('session.start', () => ({ cwd: '/w' }) as never)
+  on('session.cwd', () => ({ value: '/w' }) as never)
+  on('ui.open', () => {
+    throw new Error('no surface')
+  })
+  for (const op of ['ui.close', 'ui.toast', 'ui.log'] as const) on(op, () => ({ value: undefined }) as never)
+  on('process.run', (_$, e) => {
+    if (e.argv[0] === 'bash' && e.argv[2]?.startsWith('\nshopt')) return { value: { exitCode: 0, stdout: '1 1024 1\nbuild/a\n', stderr: '' } } as never
+    return { value: { exitCode: 0, stdout: '', stderr: '' } } as never
+  })
+  on('tool.call', () => ({ result: { ran: true } as never }))
+  await $.session.start({ cwd: '/w', surface: 'terminal', isInteractive: true } as never)
+
+  const r = await $.tool.call({ tool: 'Bash', tool_use_id: 'x', command: 'rm -rf build' } as never)
+  expect(r).toMatchObject({ deny: expect.stringContaining("ran past the hook's time limit") })
+  expect(r).not.toHaveProperty('result')
 })
