@@ -72,6 +72,12 @@ test('CLAUDE_CODE_TMPDIR set to / exempts nothing', async ($, on) => {
 // to the rm (start of line or after ;), never after &&, ||, a pipe or in a subshell.
 test('rm of a variable assigned a literal path under ~/.claude/tmp runs, anything else is held', async ($, on) => {
   on('session.start', () => ({ cwd: '/w' }) as never)
+  on('session.cwd', () => ({ value: '/' }) as never)
+  // The fallback check: only the paths named no-such… are missing.
+  on('process.run', (_$, e) => {
+    const found = e.argv.slice(4).filter((p) => !p.includes('no-such')).length
+    return { value: { exitCode: 0, stdout: `${found} 0 ${found}\n`, stderr: '' } } as never
+  })
   on('env.get', (_, e) => ({ value: e.name === 'HOME' ? '/home/u' : undefined }) as never)
   on('tool.call', () => ({ result: { ran: true } as never }))
   await $.session.start({ cwd: '/w', surface: null, isInteractive: false } as never)
@@ -84,6 +90,12 @@ test('rm of a variable assigned a literal path under ~/.claude/tmp runs, anythin
     'V=~/.claude/tmp/x; W=/home/u/.claude/tmp/y; rm -rf "$V" "$W"',
     'V=/home/u/.claude/tmp; rm -rf "$V/verify.x"',
     'V=/home/u/.claude/tmp/x; cd "$V" && rm -rf build',
+    'V=$(mktemp -d ~/.claude/tmp/v.XXXX); rm -rf "$V"',
+    'V=$(mktemp -d ~/.claude/tmp/v.XXXX) && rm -rf "$V"',
+    'V="$(mktemp -dq /home/u/.claude/tmp/v.XXXX)"; ls; rm -rf "${V}"',
+    'V=/home/u/.claude/tmp/x; W=$V/y; rm -rf "$W"',
+    // if mktemp failed this would be rm -f /no-such-dir-br/.git/x: nothing there
+    'SB=$(mktemp -d ~/.claude/tmp/v.XXXX); P=$SB/no-such-dir-br; rm -f "$P/.git/x"',
   ])
     expect({ command, r: await run(command) }).toMatchObject({ command, r: { result: { ran: true } } })
 
@@ -93,7 +105,12 @@ test('rm of a variable assigned a literal path under ~/.claude/tmp runs, anythin
     'V=/home/u/.claude/tmp; rm -rf "$V"',
     'V=/home/u/.claude/tmp/x/..; rm -rf "$V"',
     'V=/home/u/.claude/tmp/$X; rm -rf "$V"',
-    'V=$(mktemp -d ~/.claude/tmp/v.XXXX); rm -rf "$V"',
+    'V=$(mktemp -d); rm -rf "$V"',
+    'V=$(mktemp -d /home/u/src/v.XXXX); rm -rf "$V"',
+    'V=$(mktemp -d ~/.claude/tmp/v.XXXX); rm -rf "$V"/*',
+    'V=$(mktemp -d ~/.claude/tmp/v.XXXX); rm -rf "$V/etc"',
+    'V=$(mktemp -d ~/.claude/tmp/v.XXXX); P=$V/x Q=/etc; rm -rf "$P"',
+    'V=/home/u/.claude/tmp/x; W=$V/../..; rm -rf "$W"',
     'V=`pwd`; rm -rf "$V"',
     'true && V=/home/u/.claude/tmp/x; rm -rf "$V"',
     'false || V=/home/u/.claude/tmp/x; rm -rf "$V"',

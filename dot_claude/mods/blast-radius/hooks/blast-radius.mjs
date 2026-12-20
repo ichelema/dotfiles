@@ -85,6 +85,11 @@ export function register(on) {
     if (risk === null) {
       return next(e);
     }
+    // Every rm was in the scratch folder; only a failed mktemp could send one
+    // elsewhere, and there it would find nothing to delete.
+    if (risk.ifMktempFails && (await countExisting($, risk.targets, await $.session.cwd())) === 0) {
+      return next(e);
+    }
     if (!isInteractive) {
       return { deny: `Blast Radius: ${risk.label} needs a person to confirm, and this session has none (claude -p / SDK). Do not retry it.` };
     }
@@ -175,33 +180,40 @@ function classify(command) {
   const scopes = []; // dir to restore when a ( subshell ) closes
   const pushed = []; // pushd stack, for popd
   const vars = new Map(); // NAME → literal value, see trackVars
+  const empties = new Map(); // NAME → its value if a mktemp it comes from fails
+  const fallbacks = []; // what scratch rm's would delete if a mktemp failed
   const parts = command.split(/(&&|\|\||;|\||\n)/); // segments at even indexes, separators between
   for (let i = 0; i < parts.length; i += 2) {
     const raw = parts[i];
     const opens = (raw.match(/^\s*\(+/)?.[0].trim().length) ?? 0;
     // Trailing redirects and & don't hide a closing ) : `(cd sub && make) > log`.
-    const tail = raw.replace(/(?:\s*(?:\d*>>?|&>>?|<)\s*\S+|\s*&)+\s*$/, "");
+    // A $( ... ) is not a subshell closing: V=$(mktemp -d x).
+    const tail = raw.replace(/\$\([^()]*\)/g, "").replace(/(?:\s*(?:\d*>>?|&>>?|<)\s*\S+|\s*&)+\s*$/, "");
     const closes = (tail.match(/\)+\s*$/)?.[0].trim().length) ?? 0;
     // An assignment counts only if it runs on every path to what follows: at the
     // start or after ; or a line break, not before a pipe, outside any subshell.
     const before = i === 0 ? ";" : parts[i - 1];
     const always = (before === ";" || before === "\n") && parts[i + 1] !== "|" && scopes.length === 0 && opens === 0 && closes === 0;
-    trackVars(raw, vars, always);
+    trackVars(raw, vars, empties, always);
     for (let k = 0; k < opens; k += 1) {
       scopes.push(dir);
     }
-    const risk = classifySegment(raw, dir, pushed, vars);
-    if (risk !== null && risk.cd === undefined) {
+    const risk = classifySegment(raw, dir, pushed, vars, empties);
+    if (risk !== null && risk.fallbacks !== undefined) {
+      fallbacks.push(...risk.fallbacks);
+    } else if (risk !== null && risk.cd === undefined) {
       return risk;
     }
-    if (risk !== null) {
+    if (risk !== null && risk.cd !== undefined) {
       dir = risk.cd; // a cd, pushd or popd moved the folder
     }
     for (let k = 0; k < closes && scopes.length > 0; k += 1) {
       dir = scopes.pop(); // a cd inside ( ... ) doesn't outlive it
     }
   }
-  return null;
+  return fallbacks.length > 0
+    ? { kind: "rm", label: "rm (if a mktemp fails)", targets: fallbacks, dir: null, ifMktempFails: true }
+    : null;
 }
 
 // A segment made only of assignments with literal values: V=/a/b, V='a b', V="a b".
@@ -213,18 +225,57 @@ const ONLY_ASSIGNS = /^\s*(?:[A-Za-z_][A-Za-z0-9_]*=(?:'[^'~][^']*'|''|"[^"$`\\~
 // … rm -rf "$V"). A variable stays known only while every assignment to it is
 // literal and always runs; any other appearance of its bare name (unset V,
 // read V, for V in, V=$x, V=x cmd) forgets it, so "$V" is held again.
-function trackVars(segment, vars, always) {
-  if (always && ONLY_ASSIGNS.test(segment)) {
-    for (const m of segment.matchAll(ASSIGN)) {
-      vars.set(m[1], m[3] ?? m[4] ?? m[5]);
+//
+// V=$(mktemp -d <scratch template>) counts too, as the template, with "" in
+// `empties` for when mktemp fails; so does V=$W/x of a known W, one assignment
+// per segment (bash assigns left to right, expandVars reads the old values).
+function trackVars(segment, vars, empties, always) {
+  if (always) {
+    const mk = segment.match(MKTEMP);
+    if (mk && !usesAny(mk[3], empties)) {
+      const template = expandVars(mk[3], vars);
+      if (!/\$|`/.test(template) && isScratch(template, null)) {
+        vars.set(mk[1], template);
+        empties.set(mk[1], "");
+        return;
+      }
     }
-    return;
+    const expanded = expandVars(segment, vars);
+    const count = [...expanded.matchAll(ASSIGN)].length;
+    if (ONLY_ASSIGNS.test(expanded) && (expanded === segment || count === 1)) {
+      const fallback = expandVars(segment, new Map([...vars, ...empties]));
+      const fallen = ONLY_ASSIGNS.test(fallback) ? [...fallback.matchAll(ASSIGN)] : [];
+      for (const [i, m] of [...expanded.matchAll(ASSIGN)].entries()) {
+        const value = m[3] ?? m[4] ?? m[5];
+        const empty = fallen[i] ? (fallen[i][3] ?? fallen[i][4] ?? fallen[i][5]) : undefined;
+        if (fallback !== expanded && empty === undefined) {
+          vars.delete(m[1]); // its fallback can't be read: held again
+          empties.delete(m[1]);
+          continue;
+        }
+        vars.set(m[1], value);
+        if (fallback !== expanded) {
+          empties.set(m[1], empty);
+        } else {
+          empties.delete(m[1]);
+        }
+      }
+      return;
+    }
   }
   for (const name of [...vars.keys()]) {
     if (new RegExp(`(^|[^$\\w{])${name}(?!\\w)`).test(segment)) {
       vars.delete(name);
+      empties.delete(name);
     }
   }
+}
+
+// V=$(mktemp -d T) or V="$(mktemp -d T)", -q allowed, T one word with no quotes.
+const MKTEMP = /^\s*([A-Za-z_][A-Za-z0-9_]*)=("?)\$\(\s*mktemp\s+(?:-dq|-qd|-d(?:\s+-q)?|-q\s+-d)\s+([^\s'"`\\;&|()<>]+)\s*\)\2\s*$/;
+
+function usesAny(word, names) {
+  return [...names.keys()].some((n) => new RegExp(`\\$\\{?${n}(?!\\w)`).test(word));
 }
 
 // $V and ${V} of a known variable; anything else ($X, ${V:-x}, $(...)) stays, and
@@ -248,7 +299,7 @@ function isScratch(target, dir) {
 }
 
 /** One segment: a risk, { cd } for a folder change, or null. */
-function classifySegment(segment, dir, pushed, vars) {
+function classifySegment(segment, dir, pushed, vars, empties) {
   {
     const words = tokenize(segment.trim().replace(/^[({]+\s*/, "").replace(/\s*[)}]+$/, ""));
     while (words.length > 0 && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0])) {
@@ -296,7 +347,19 @@ function classifySegment(segment, dir, pushed, vars) {
       if (recursive || force) {
         const targets = args.filter((a) => !a.startsWith("-") || a === "-");
         if (targets.length > 0 && targets.every((t) => isScratch(expandVars(t, vars), dir))) {
-          return null;
+          // What it would delete if a mktemp behind a variable failed ("" deletes nothing).
+          const failed = new Map([...vars, ...empties]);
+          const fallbacks = targets
+            .map((t) => [expandVars(t, failed), expandVars(t, vars)])
+            .filter(([f, v]) => f !== v && f !== "")
+            .map(([f]) => joinDir(dir, f));
+          if (fallbacks.length === 0) {
+            return null;
+          }
+          if (dir === "-" || fallbacks.some((f) => /\$|`/.test(f))) {
+            return { kind: "rm", label: `rm ${flags.join(" ")}`.trim(), targets, dir };
+          }
+          return { fallbacks };
         }
         return { kind: "rm", label: `rm ${flags.join(" ")}`.trim(), targets, dir };
       }
@@ -413,6 +476,17 @@ kb=$(du -skc "\${paths[@]}" 2>/dev/null | tail -n1 | cut -f1)
 echo "$files $(( \${kb:-0} * 1024 )) \${#paths[@]}"
 find "\${paths[@]}" \\( -type f -o -type l \\) 2>/dev/null | head -n ${LIST_MAX}
 `;
+
+/** How many of the paths (globs expanded) exist; any failure counts as some. */
+async function countExisting($, paths, cwd) {
+  try {
+    const run = await $.process.run(["bash", "-c", RM_SCRIPT, "blast-radius", ...paths], { cwd, timeoutMs: 5000 });
+    const found = Number(run.stdout.split("\n")[0]?.split(" ")[2]);
+    return run.exitCode === 0 && Number.isFinite(found) ? found : 1;
+  } catch {
+    return 1;
+  }
+}
 
 async function measureRm($, risk, cwd) {
   if (risk.targets.length === 0) {
