@@ -35,4 +35,4 @@ alias updatedb='updatedb --localpaths="/ /d/AI/Claude/Trinity" --prunepaths="/tm
 alias notebooklm='/d/AI/tools/notebooklm-data/notebooklm'
 
 # --- nvim con la chiave della VPS caricata nell'agent MSYS2 (~/.ssh/agent.sock) ---
-alias nvssh='SSH_AUTH_SOCK=$HOME/.ssh/agent.sock ssh-add -t 1h ~/.ssh/infomaniak_vps && SSH_AUTH_SOCK=$HOME/.ssh/agent.sock nvim'
+alias nvim_ssh='SSH_AUTH_SOCK=$HOME/.ssh/agent.sock ssh-add -t 1h ~/.ssh/infomaniak_vps && SSH_AUTH_SOCK=$HOME/.ssh/agent.sock nvim'
