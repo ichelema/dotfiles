@@ -6,7 +6,9 @@ import type { Ask, Question } from '../types'
 // Il PreToolUse classico (`kitty-status.sh question`, OSC 7501) gira sotto i
 // tool.call dei plugin: quando il pannello risponde al posto del dialog non
 // parte, quindi lo stato (program status di kitty e Zellij, letto da zj-radar)
-// lo scrive la mod, con lo stesso app di Claude Code per sostituirne la voce.
+// lo scrive la mod. Con un id suo, perché la voce senza id è quella di Claude
+// Code, che mentre il pannello aspetta riscrive subito `working`: la nostra
+// resta accanto e prevale finché non torna `idle`.
 // Il figlio non ha un terminale di controllo: risale i processi fino al primo
 // con un TTY (claude) e scrive lì. Fuori da kitty e Zellij non fa nulla.
 const PROGRAM_STATUS = String.raw`
@@ -16,7 +18,7 @@ while [ "$pid" -gt 1 ]; do
   set -- $(ps -o tty=,ppid= -p "$pid")
   [ $# -eq 2 ] || exit 0
   if [ "$1" != "?" ]; then
-    printf '\033]7501;%s:app=claude-code\007' "$state" >"/dev/$1" 2>/dev/null
+    printf '\033]7501;id=ask-pane:%s:app=claude-code\007' "$state" >"/dev/$1" 2>/dev/null
     exit 0
   fi
   pid=$2
@@ -24,7 +26,7 @@ done
 `
 const STATES = {
   question: 'state=blocked:kind=question',
-  working: 'state=working',
+  idle: 'state=idle',
 } as const
 
 const programStatus = ($: EngineInterface, state: keyof typeof STATES) =>
@@ -70,6 +72,12 @@ const answersOnClick = (a: Ask) =>
 let isAsking = false
 
 export const register: Register = on => {
+  // Dopo un reload o un riavvio a domanda aperta la voce resterebbe `blocked`.
+  on('session.start', async ($, e, next) => {
+    if (e.isInteractive) await programStatus($, 'idle')
+    return next(e)
+  })
+
   on('tool.call', { tool: 'AskUserQuestion' }, async ($, e, next) => {
     const questions = e.questions as Question[]
     if (isAsking || !questions?.length || !questions.every(isChoice)) {
@@ -95,10 +103,10 @@ export const register: Register = on => {
       }
       if (!isAnswers(opened.value)) return next(e)
 
-      await programStatus($, 'working')
       return { result: { questions, answers: opened.value } }
     } finally {
       isAsking = false
+      await programStatus($, 'idle')
       await update($, ask, () => null)
     }
   }).catch(($, e, next) => next(e))
