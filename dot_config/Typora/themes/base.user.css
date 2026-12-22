@@ -48,7 +48,7 @@ strong {
 
 #typora-source {
   font-family: "Lexend", sans-serif;        /* testo markdown in source mode */
-  font-size: 16px;
+  font-size: 1rem;
   line-height: 1.4;
   --monospace: "FiraCode Nerd Font Mono", monospace;    /* codice dentro source mode */
 }
@@ -56,5 +56,5 @@ strong {
 #typora-source .cm-code,
 #typora-source .cm-comment,
 #typora-source .cm-overlay {
-  font-size: 14px;
+  font-size: 1em;
 }
