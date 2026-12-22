@@ -22,8 +22,10 @@
   --hypr-orange: #F4A261;
 }
 
+#write code,
+#write tt,
 #write .md-fences {
-  background: var(--hypr-surface);
+  background: var(--hypr-surface-2);
 }
 
 body.typora-node {
