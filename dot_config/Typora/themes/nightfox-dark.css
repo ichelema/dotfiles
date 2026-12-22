@@ -1,0 +1,23 @@
+@import url("hypr-base.css");
+
+/* HyprArch theme: Nightfox; mode: dark */
+:root {
+  color-scheme: dark;
+  --hypr-bg: #192330;
+  --hypr-sidebar: #131A24;
+  --hypr-surface: #212E3F;
+  --hypr-surface-2: #29394F;
+  --hypr-border: #39506D;
+  --hypr-fg: #CDCECF;
+  --hypr-fg-strong: #D6D6D7;
+  --hypr-muted: #71839B;
+  --hypr-selection: #3C5372;
+  --hypr-accent: #719CD6;
+  --hypr-red: #C94F6D;
+  --hypr-green: #81B29A;
+  --hypr-yellow: #DBC074;
+  --hypr-blue: #719CD6;
+  --hypr-magenta: #9D79D6;
+  --hypr-cyan: #63CDCF;
+  --hypr-orange: #F4A261;
+}
