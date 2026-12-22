@@ -76,7 +76,7 @@ test('segnala la domanda con OSC 7501 (kitty, Zellij) e poi la ripresa', async (
   await ui.press({ key: 'q0-o0' })
   await ui.unmount()
   await call
-  expect(statuses).toEqual(['state=blocked:kind=question', 'state=idle'])
+  expect(statuses).toEqual(['state=blocked:kind=question', 'state=clear'])
 })
 
 for (const surface of ['terminal', 'desktop'] as const) {

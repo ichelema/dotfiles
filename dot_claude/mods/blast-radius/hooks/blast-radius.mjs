@@ -47,7 +47,7 @@ const REVIEW_TMP = /(^|\/)\.claude\/worktrees\/review\+[^/]+\/\.review-tmp(\/|$)
 let isCaseless = false; // Windows paths: HOME may come lowercased (e:\msys64\home\sphynx)
 
 // Program status (OSC 7501) for the tab or pane, read by kitty and by
-// zj-radar in Zellij: blocked while commands wait in the queue, idle when it
+// zj-radar in Zellij: blocked while commands wait in the queue, cleared when it
 // empties. Its own id keeps it beside Claude Code's entry, which goes on
 // working after the hold, so the pane keeps asking for the user.
 // The child has no controlling terminal: it climbs to the first ancestor with
@@ -71,7 +71,7 @@ export function register(on) {
     isInteractive = e.isInteractive;
     // After a reload or restart the queue starts empty: clear a stale "blocked".
     if (isInteractive) {
-      await programStatus($, "state=idle");
+      await programStatus($, "state=clear");
     }
     try {
       const home = (await $.env.get("HOME"))?.replace(/\\/g, "/");
@@ -195,7 +195,7 @@ async function showQueue($, focus) {
     where = opened.isPlaced ? "pane" : "band";
   }
   $.ui.invalidate("ui.render");
-  await programStatus($, queue.length === 0 ? "state=idle" : "state=blocked:kind=permission");
+  await programStatus($, queue.length === 0 ? "state=clear" : "state=blocked:kind=permission");
 }
 
 function programStatus($, state) {

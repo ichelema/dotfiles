@@ -22,7 +22,7 @@ test('queue: deny after the hold, Yes runs in bash, No drops, a failure stays un
   await $.session.start({ cwd: '/w', surface: 'terminal', isInteractive: true } as never)
   // OSC 7501 program status: the last one written, for kitty and zj-radar
   const status = () => ran.filter((a) => a[0] === 'sh').at(-1)?.at(-1)
-  expect(status()).toBe('state=idle')
+  expect(status()).toBe('state=clear')
 
   const call = async (command: string) => {
     const r = $.tool.call({ tool: 'Bash', tool_use_id: command, command } as never)
@@ -67,6 +67,6 @@ test('queue: deny after the hold, Yes runs in bash, No drops, a failure stays un
   await ui.press({ key: 'dismiss3' })
   expect(ran.filter((a) => a[1] === '-c' && a[2] === 'git reset --hard')).toHaveLength(1)
   expect(await shown(/git reset --hard/)).toBeUndefined()
-  expect(status()).toBe('state=idle')
+  expect(status()).toBe('state=clear')
   await ui.unmount()
 })

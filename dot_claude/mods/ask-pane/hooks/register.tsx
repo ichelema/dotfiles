@@ -8,7 +8,7 @@ import type { Ask, Question } from '../types'
 // parte, quindi lo stato (program status di kitty e Zellij, letto da zj-radar)
 // lo scrive la mod. Con un id suo, perché la voce senza id è quella di Claude
 // Code, che mentre il pannello aspetta riscrive subito `working`: la nostra
-// resta accanto e prevale finché non torna `idle`.
+// resta accanto e prevale finché non la togliamo con `clear`.
 // Il figlio non ha un terminale di controllo: risale i processi fino al primo
 // con un TTY (claude) e scrive lì. Fuori da kitty e Zellij non fa nulla.
 const PROGRAM_STATUS = String.raw`
@@ -26,7 +26,7 @@ done
 `
 const STATES = {
   question: 'state=blocked:kind=question',
-  idle: 'state=idle',
+  clear: 'state=clear',
 } as const
 
 const programStatus = ($: EngineInterface, state: keyof typeof STATES) =>
@@ -74,7 +74,7 @@ let isAsking = false
 export const register: Register = on => {
   // Dopo un reload o un riavvio a domanda aperta la voce resterebbe `blocked`.
   on('session.start', async ($, e, next) => {
-    if (e.isInteractive) await programStatus($, 'idle')
+    if (e.isInteractive) await programStatus($, 'clear')
     return next(e)
   })
 
@@ -106,7 +106,7 @@ export const register: Register = on => {
       return { result: { questions, answers: opened.value } }
     } finally {
       isAsking = false
-      await programStatus($, 'idle')
+      await programStatus($, 'clear')
       await update($, ask, () => null)
     }
   }).catch(($, e, next) => next(e))
