@@ -1,0 +1,26 @@
+{
+  "version": 2,
+  "settings": {
+    "ribbonState": {
+      "core.search": {
+        "visible": true,
+        "order": 0
+      },
+      "core.file-explorer": {
+        "visible": true,
+        "order": 1
+      },
+      "core.outline": {
+        "visible": true,
+        "order": 2
+      }
+    },
+    "internalPlugin.enabledPlugins": {
+      "internal.metadata": true,
+      "internal.workspace": true
+    },
+    "advancedSearchMode": true,
+    "downloader": "Typora",
+    "hideExtensionInFileTab": true
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "typora-community-plugin.collapsible-section:fold-all-headings": {
+    "hotkey": "Ctrl+Shift+↑"
+  },
+  "typora-community-plugin.collapsible-section:unfold-all-headings": {
+    "hotkey": "Ctrl+Shift+↓"
+  }
+}

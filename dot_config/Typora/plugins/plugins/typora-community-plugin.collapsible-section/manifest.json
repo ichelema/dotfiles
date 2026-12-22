@@ -1,0 +1,12 @@
+{
+  "id": "typora-community-plugin.collapsible-section",
+  "name": "Collapsible Section",
+  "description": "Fold/unfold markdown section.",
+  "author": "plylrnsdy",
+  "authorUrl": "https://github.com/plylrnsdy",
+  "repo": "typora-community-plugin/typora-plugin-collapsible-section",
+  "version": "1.13.0",
+  "minAppVersion": "1.5.1",
+  "minCoreVersion": "2.7.1",
+  "platforms": ["win32", "linux", "darwin"]
+}

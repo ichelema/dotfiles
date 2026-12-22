@@ -97,6 +97,10 @@ CLAUDE.md
 # TypeScript 6 per typescript-language-server (mise npm:typescript@6), solo Linux
 .node_modules
 .node_modules/**
+# Typora: config, temi, preferenze e community plugin, solo Linux (VPS compresa).
+# Su Windows la config resta locale in %APPDATA%\Typora
+.config/Typora
+.config/Typora/**
 {{- end }}
 {{- if and (ne .chezmoi.os "linux") (ne .chezmoi.os "darwin") }}
 # zsh: ponte ZDOTDIR, API key e funzioni comuni a Linux e macOS (non Windows)

@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+# Preferenze di Typora in ~/.config/Typora/profile.data (solo Linux, VPS compresa).
+# Typora salva il file come JSON codificato in esadecimale, insieme a stato runtime
+# (finestra, zoom corrente, uuid, versione, fine riga). Lo script imposta solo le
+# chiavi di PREFS e conserva tutto il resto.
+# - File assente (stdin vuoto): non lo crea; le preferenze arrivano al primo apply
+#   dopo il primo avvio di Typora.
+# - Nessuna chiave da cambiare: restituisce il file identico, così `chezmoi status`
+#   non segnala differenze dovute alla sola serializzazione.
+# - Formato non riconosciuto: restituisce il file identico.
+# Typora riscrive il file alla chiusura: esegui l'apply con Typora chiuso.
+import json
+import sys
+
+PREFS = {
+    "theme": "github.css",
+    "darkTheme": "github-dark-default.css",
+    "useSeparateDarkTheme": True,
+    "useCustomFontSize": True,
+    "customFontSize": 12,
+    "customZoom": True,
+    "zoomFactor": 1.2,
+    "zoomByMouse": True,
+    "strict_mode": True,
+    "copy_markdown_by_default": True,
+    "preLinebreakOnExport": True,
+    "match_pari_markdown": True,
+    "prettyIndent": True,
+    "enable_highlight": True,
+    "auto_expand_block": False,
+    "show_line_numbers_for_fence": True,
+    "enableAutoSave": True,
+    "useTreeStyle": True,
+    "listSortType": 0,
+    "treeSortType": 0,
+    "can_collapse_outline_panel": True,
+    "showToolbar": True,
+    "framelessWindow": True,
+    "noHintForUnibody": True,
+    "noHintForOpenLink": True,
+    "customWordsPerMinute": True,
+    "wordsPerMinute": 382,
+}
+
+raw = sys.stdin.read()
+text = raw.strip()
+
+data = None
+is_hex = False
+try:
+    data = json.loads(bytes.fromhex(text).decode("utf-8"))
+    is_hex = True
+except ValueError:
+    try:
+        data = json.loads(text)
+    except ValueError:
+        data = None
+
+if not isinstance(data, dict) or all(data.get(k) == v for k, v in PREFS.items()):
+    sys.stdout.write(raw)
+    sys.exit(0)
+
+data.update(PREFS)
+out = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+sys.stdout.write(out.encode("utf-8").hex() if is_hex else out)
