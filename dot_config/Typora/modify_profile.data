@@ -17,7 +17,6 @@ PREFS = {
     "useCustomFontSize": True,
     "customFontSize": 12,
     "customZoom": True,
-    "zoomFactor": 1,
     "strict_mode": True,
     "copy_markdown_by_default": True,
     "preLinebreakOnExport": True,

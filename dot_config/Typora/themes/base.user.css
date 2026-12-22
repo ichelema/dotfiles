@@ -38,7 +38,7 @@ strong {
 
 .md-fences {
   font-family: "FiraCode Nerd Font Mono", monospace;
-  font-size: 14px !important;
+  font-size: 1em !important;
 }
 
 #typora-source .CodeMirror-lines {
