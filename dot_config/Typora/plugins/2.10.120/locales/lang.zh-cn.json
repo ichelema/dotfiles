@@ -1,13 +1,17 @@
 {
   "commandModal": {
     "commandOpen": "打开命令面板",
-    "placeholder": "输入文本过滤命令"
+    "placeholder": "输入文本过滤命令",
+    "recentlyUsed": "最近使用",
+    "otherCommands": "其他命令"
   },
   "config": {
     "commandUseGlobalConfig": "使用全局设置 (从本地删除 `.typora`)",
-    "commandUseVaultConfig": "使用本地设置 (添加 `.typora` 到本地)"
+    "commandUseVaultConfig": "使用本地设置 (添加 `.typora` 到本地)",
+    "commandOpenConfigDir": "打开配置目录"
   },
   "net": {
+    "downloadTimeout": "下载超时，请稍后重试。",
     "fileDownloadFailed": "下载失败。请稍后重试。或者尝试更换“Github 代理”。"
   },
   "githubAPI": {
@@ -16,17 +20,27 @@
   "internalPlugins": {
     "metadata": {
       "name": "元数据 (测试版)",
-      "description": "索引笔记目录中所有文件的元数据。用于其他插件（如 标签插件 `tag`）。"
+      "description": "索引笔记目录中所有文件的元数据。用于其他插件（如 标签插件 `tag`）。macOS 上只索引 Typora 文件树中可见的文件。"
     },
     "workspace": {
       "name": "工作区",
       "description": "支持分栏、多标签布局。提供工作区、文件标签等相关功能。推荐启用“应用设置 → 通用 → 切换文件时自动保存对上一个文件的更改”。",
       "settings": {
+        "mainEditorArea": "主编辑器区域",
+        "useFileTabs": "使用文件标签页",
+        "useFileTabsDesc": "在主编辑器区域中以标签页形式打开文件",
         "hideExtensionInFileTab": "隐藏文件标签的文件扩展名",
         "hideExtensionInFileTabDesc": "例如，文件标签 \"File.md\" 会显示为 \"File\"。",
         "useBlankNewTab": "显示空白 New Tab",
         "useAutoSwap": "单击预览区域时切换编辑器和预览",
-        "useAutoSwapDesc": "单击预览区域会将其切换为 Typora 编辑器，同时将当前编辑器切换为预览。"
+        "useAutoSwapDesc": "单击预览区域会将其切换为 Typora 编辑器，同时将当前编辑器切换为预览。",
+        "mainEditorAreaFileViews": "主编辑区：文件视图",
+        "enableAudioView": "启用音频查看",
+        "enableAudioViewDesc": "使用内置的音频查看器打开音频文件。",
+        "enableVideoView": "启用视频查看",
+        "enableVideoViewDesc": "使用内置的视频查看器打开视频文件。",
+        "enableImageView": "启用图片查看",
+        "enableImageViewDesc": "使用内置的图片查看器打开图片文件。"
       }
     }
   },
@@ -36,19 +50,27 @@
   "pluginManager": {
     "needNewerCoreVersion": "插件 \"{name}\" 需要更高版本的 Typora Community Plugin。请检查更新。",
     "upToDate": "插件 \"{name}\" 已是最新版本。",
-    "updateSuccessful": "插件 \"{name}\" 更新成功。"
+    "updateSuccessful": "插件 \"{name}\" 更新成功。",
+    "folderNotFound": "未找到插件 \"{name}\" 的文件夹。",
+    "updateTimeout": "检查更新超时，请稍后重试。"
   },
   "pluginMarketplace": {
     "idNotCorrect": "下载的插件 \"{name}\" id 与用户安装的 id 不相同。",
+    "invalidInfo": "插件市场中的插件信息无效。",
     "installSuccessful": "插件 \"{name}\" 安装成功。"
+  },
+  "settingItem": {
+    "removeTag": "删除 {text}"
   },
   "settingModal": {
     "commandOpen": "打开插件配置对话框",
+    "filterPlaceholder": "过滤设置...",
     "titleGlobal": "全局设置",
     "titleVault": "本地设置",
     "groupCore": "核心设置",
     "groupInternalPlugins": "内置插件设置",
-    "groupPlugins": "社区插件设置"
+    "groupPlugins": "社区插件设置",
+    "navLabel": "设置页面"
   },
   "settingTabs": {
     "fileLink": {
@@ -69,19 +91,28 @@
       "fileExplorer": "文件管理",
       "showNotSupportedFile": "显示不支持的文件",
       "showNotSupportedFileDesc": "不支持的文件将会使用默认程序打开。",
+      "showFileExplorerMoreButton": "在文件管理中显示更多按钮",
+      "showFileExplorerMoreButtonDesc": "将鼠标悬停在文件或文件夹上时显示更多按钮，点击可打开上下文菜单。用于给 macOS 扩展菜单，Windows/Linux 不必须启用。",
       "search": "搜索",
       "keepSearchResult": "保留搜索结果",
       "keepSearchResultDesc": "当您切换到另一个面板（例如“文件管理”）然后再切换回搜索面板时，将不会丢失最近的搜索结果。",
       "searchResultFullPath": "显示搜索结果完整路径",
       "searchResultFullPathDesc": "将光标悬停于搜索结果的路径上，将会显示完整路径。",
       "advancedSearchMode": "高级搜索模式",
-      "advancedSearchModeDesc": "使用自定义 ripgrep 引擎替换原生文件搜索，支持正则表达式。启用后搜索栏的正则按钮右侧会出现切换按钮。",
+      "advancedSearchModeDesc": "使用自定义引擎替换原生文件搜索，支持 tag:/title:/filename: 字段与布尔组合。需启用内置插件「元数据 (测试版)」。启用后搜索框上方会出现「高级搜索」切换行。",
       "advanced": "高级选项",
       "ribbon": "显示活动栏",
-      "ribbonDesc": "同时会启用自定义侧边面板。"
+      "ribbonDesc": "同时会启用自定义侧边面板。",
+      "showStatusBar": "显示状态栏",
+      "showStatusBarDesc": "在底部显示兼容状态栏。关闭后插件注册的状态栏项目会隐藏，重新开启后恢复。"
     },
     "hotkey": {
       "name": "快捷键",
+      "searchHotkey": "搜索命令",
+      "coreCommands": "核心命令",
+      "pluginCommands": "插件命令",
+      "addHotkey": "添加快捷键",
+      "removeHotkey": "删除快捷键 {text}",
       "waitHotkey": "请按下快捷键..."
     },
     "internalPlugins": {
@@ -94,7 +125,9 @@
       "githubProxy": "Github 代理",
       "githubProxyDesc": "用于加载插件列表和下载插件。",
       "searchPlugin": "搜索插件:",
-      "pluginList": "插件列表",
+      "pluginList": "插件列表（共 {0} 个）",
+      "sortByLastUpdate": "按更新时间排序（从近到远）",
+      "sortByDownloads": "按下载量排序（从多到少）",
       "reloadPluginList": "重新加载插件列表",
       "author": "作者",
       "lastUpdate": "最后更新",
@@ -103,16 +136,29 @@
       "installToGlobal": "全局",
       "installToGlobalDesc": "安装到全局",
       "installToVault": "笔记库",
-      "installToVaultDesc": "安装到笔记库"
+      "installToVaultDesc": "安装到笔记库",
+      "installed": "已安装",
+      "readmeView": "介绍",
+      "readmeViewDesc": "下载并渲染该插件仓库的 README.md。",
+      "readmeCollapse": "收起",
+      "readmeLoading": "加载中…",
+      "readmeNotFound": "该仓库未找到 README。",
+      "unsupportedPlatform": "不支持 {0}",
+      "unsupportedPlatformDesc": "此插件仅支持 {0}。"
     },
     "plugins": {
       "name": "已安装插件",
       "searchPlugin": "搜索插件:",
       "titleInstalled": "已安装插件 (共 {0} 个)",
-      "checkForUpdate": "检查更新",
-      "checkingForUpdate": "检查更新中... ({0}/{1})",
       "update": "更新",
-      "uninstall": "卸载"
+      "uninstall": "卸载",
+      "openFolder": "打开插件文件夹",
+      "statusUpdating": "正在更新 {0}…",
+      "statusUninstalling": "正在卸载 {0}…",
+      "statusUpdated": "{0} 已更新。",
+      "statusUninstalled": "{0} 已卸载。",
+      "statusUpdateFailed": "更新 {0} 失败。",
+      "statusUninstallFailed": "卸载 {0} 失败。"
     },
     "about": {
       "name": "关于",
@@ -122,10 +168,20 @@
       "labelAuthor": "作者",
       "labelHomepage": "项目主页",
       "buttonUpdate": "更新",
+      "changelogView": "更新日志",
+      "changelogViewDesc": "下载并渲染本仓库的 CHANGELOG.md。",
+      "changelogCollapse": "收起",
+      "changelogLoading": "加载中…",
+      "changelogNotFound": "未在本仓库找到更新日志。",
       "coreUpToDate": "Typora Community Plugin 已是最新版本。",
       "coreUpdateSuccessful": "Typora Community Plugin 更新成功。(需要重启 Typora)",
       "lang": "语言",
-      "langDesc": "Typora Community Plugin 的显示语言。(需要重启 Typora)"
+      "langDesc": "Typora Community Plugin 的显示语言。(需要重启 Typora)",
+      "debugDownloadUrl": "调试下载 URL",
+      "debugDownloadUrlDesc": "输入 Core 更新包的下载链接，用于开发调试",
+      "debugDownloadEmpty": "请先输入下载 URL",
+      "autoCheckForUpdates": "自动检查更新",
+      "hasUpdate": "有更新"
     }
   },
   "ribbon": {
@@ -138,6 +194,10 @@
     "vaultSettingOfPlugin": "打开插件设置 (本地)"
   },
   "sidebar": {
+    "fileExplorer": {
+      "more": "更多",
+      "emptyMenu": "(空)"
+    },
     "search": {
       "commonMode": "搜索",
       "advancedMode": "高级搜索",
@@ -156,10 +216,18 @@
       "noFile": "无打开文件"
     }
   },
+  "statusBar": {
+    "commandToggle": "切换状态栏"
+  },
   "workspace": {
     "commandSplitRight": "Workspace: 右侧打开窗格",
     "commandSplitDown": "Workspace: 下方打开窗格",
     "commandReset": "Workspace: 重置",
-    "fileContextMenuSplitRight": "在右侧打开"
+    "commandToggleRightSplit": "Workspace: 切换右侧栏",
+    "fileContextMenuSplitRight": "在右侧打开",
+    "rightSplit": {
+      "toggleButton": "切换右侧面板",
+      "empty": "此侧边栏为空。"
+    }
   }
 }

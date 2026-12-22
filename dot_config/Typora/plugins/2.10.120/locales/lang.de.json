@@ -1,13 +1,17 @@
 {
   "commandModal": {
     "commandOpen": "Befehlspanel öffnen",
-    "placeholder": "Befehle durch Eingabe filtern"
+    "placeholder": "Befehle durch Eingabe filtern",
+    "recentlyUsed": "Zuletzt verwendet",
+    "otherCommands": "Weitere Befehle"
   },
   "config": {
     "commandUseGlobalConfig": "Globale Einstellungen verwenden (`.typora` aus Vault entfernen)",
-    "commandUseVaultConfig": "Vault-Einstellungen verwenden (`.typora` zu Vault hinzufügen)"
+    "commandUseVaultConfig": "Vault-Einstellungen verwenden (`.typora` zu Vault hinzufügen)",
+    "commandOpenConfigDir": "Konfigurationsordner öffnen"
   },
   "net": {
+    "downloadTimeout": "Zeitüberschreitung beim Herunterladen. Bitte versuchen Sie es später erneut.",
     "fileDownloadFailed": "Download fehlgeschlagen. Sie können es später erneut versuchen."
   },
   "githubAPI": {
@@ -16,17 +20,27 @@
   "internalPlugins": {
     "metadata": {
       "name": "Metadaten (Beta)",
-      "description": "Indexiert Metadaten aller Dateien in der Vault. Wird von anderen Plugins verwendet (wie `tag`)."
+      "description": "Indexiert Metadaten aller Dateien in der Vault. Wird von anderen Plugins verwendet (wie `tag`). Unter macOS werden nur Dateien indexiert, die im Dateibaum von Typora sichtbar sind."
     },
     "workspace": {
       "name": "Arbeitsbereich",
       "description": "Unterstützt geteiltes und Tab-Layout. Bietet Arbeitsbereich, Dateitabs und zugehörige Funktionen. Besser, um \"App-Einstellungen → Allgemein → Speichern ohne Nachfrage beim Wechseln von Dateien im Seitenpanel\" zu aktivieren",
       "settings": {
+        "mainEditorArea": "Haupteditorbereich",
+        "useFileTabs": "Dateitabs verwenden",
+        "useFileTabsDesc": "Dateien als Tabs im Haupteditorbereich öffnen",
         "hideExtensionInFileTab": "Erweiterung im Dateitab ausblenden",
         "hideExtensionInFileTabDesc": "Zum Beispiel wird der Dateitab von \"Datei.md\" als \"Datei\" angezeigt.",
         "useBlankNewTab": "Leeren neuen Tab verwenden",
         "useAutoSwap": "Editor und Vorschau beim Klicken tauschen",
-        "useAutoSwapDesc": "Klicken Sie auf den Vorschau-Inhaltsbereich, um den aktuellen Typora-Editor mit dem angeklickten Vorschau-Tab zu tauschen."
+        "useAutoSwapDesc": "Klicken Sie auf den Vorschau-Inhaltsbereich, um den aktuellen Typora-Editor mit dem angeklickten Vorschau-Tab zu tauschen.",
+        "mainEditorAreaFileViews": "Haupteditorbereich: Dateiansichten",
+        "enableAudioView": "Audioransicht aktivieren",
+        "enableAudioViewDesc": "Audiodateien in der integrierten Audioransicht öffnen.",
+        "enableVideoView": "Videoansicht aktivieren",
+        "enableVideoViewDesc": "Videodateien in der integrierten Videoansicht öffnen.",
+        "enableImageView": "Bildansicht aktivieren",
+        "enableImageViewDesc": "Bilddateien in der integrierten Bildansicht öffnen."
       }
     }
   },
@@ -36,19 +50,27 @@
   "pluginManager": {
     "needNewerCoreVersion": "Plugin \"{name}\" benötigt eine höhere Version des Typora Community Plugin. Bitte auf Updates prüfen.",
     "upToDate": "Plugin \"{name}\" ist auf dem neuesten Stand.",
-    "updateSuccessful": "Das Plugin \"{name}\" wurde erfolgreich aktualisiert."
+    "updateSuccessful": "Das Plugin \"{name}\" wurde erfolgreich aktualisiert.",
+    "folderNotFound": "Der Ordner des Plugins \"{name}\" wurde nicht gefunden.",
+    "updateTimeout": "Die Update-Prüfung hat das Zeitlimit überschritten. Bitte später erneut versuchen."
   },
   "pluginMarketplace": {
     "idNotCorrect": "Die ID des heruntergeladenen Plugins \"{name}\" stimmt nicht mit der vom Benutzer installierten ID überein.",
+    "invalidInfo": "Ungültige Plugin-Informationen aus dem Marketplace.",
     "installSuccessful": "Das Plugin \"{name}\" wurde erfolgreich installiert."
+  },
+  "settingItem": {
+    "removeTag": "{text} entfernen"
   },
   "settingModal": {
     "commandOpen": "Plugin-Einstellungen öffnen",
+    "filterPlaceholder": "Einstellungen filtern...",
     "titleGlobal": "Globale Einstellungen",
     "titleVault": "Vault-Einstellungen",
     "groupCore": "Kern",
     "groupInternalPlugins": "Kern-Plugins",
-    "groupPlugins": "Community-Plugins"
+    "groupPlugins": "Community-Plugins",
+    "navLabel": "Einstellungsseiten"
   },
   "settingTabs": {
     "fileLink": {
@@ -69,19 +91,28 @@
       "fileExplorer": "Datei-Explorer",
       "showNotSupportedFile": "Nicht unterstützte Datei anzeigen",
       "showNotSupportedFileDesc": "Nicht unterstützte Dateien werden mit der Standardanwendung geöffnet.",
+      "showFileExplorerMoreButton": "Mehr-Schaltfläche im Datei-Explorer anzeigen",
+      "showFileExplorerMoreButtonDesc": "Zeigt beim Darüberfahren mit der Maus über einer Datei oder einem Ordner eine Mehr-Schaltfläche zum Öffnen des Kontextmenüs an. Wird verwendet, um das Menü unter macOS zu erweitern; unter Windows/Linux nicht erforderlich.",
       "search": "Suche",
       "keepSearchResult": "Suchergebnisse behalten",
       "keepSearchResultDesc": "Wenn Sie zu einem anderen Panel (wie \"Dateien\") wechseln und dann zum Suchpanel zurückkehren, gehen die jüngsten Suchergebnisse nicht verloren.",
       "searchResultFullPath": "Vollständigen Suchergebnispfad anzeigen",
       "searchResultFullPathDesc": "Bewegen Sie den Cursor über den Pfad, um den vollständigen Pfad in einem Tooltip anzuzeigen.",
       "advancedSearchMode": "Erweiterter Suchmodus",
-      "advancedSearchModeDesc": "Ersetzt die native Dateisuche durch eine benutzerdefinierte ripgrep-basierte Engine, die Regex-Muster unterstützt. Eine Umschaltfläche erscheint neben der Regex-Schaltfläche in der Suchleiste.",
+      "advancedSearchModeDesc": "Ersetzt die native Dateisuche durch die benutzerdefinierte Engine mit tag:/title:/filename:-Feldern und booleschen Kombinationen. Erfordert das interne Plugin \"Metadaten (Beta)\". Über dem Suchfeld erscheint eine Umschaltzeile.",
       "advanced": "Erweitert",
       "ribbon": "Ribbon anzeigen",
-      "ribbonDesc": "Aktiviert auch benutzerdefiniertes Seitenleisten-Panel"
+      "ribbonDesc": "Aktiviert auch benutzerdefiniertes Seitenleisten-Panel",
+      "showStatusBar": "Statusleiste anzeigen",
+      "showStatusBarDesc": "Zeigt die kompatible Statusleiste am unteren Rand. Wenn deaktiviert, werden von Plugins registrierte Statusleistenelemente ausgeblendet und beim erneuten Aktivieren wiederhergestellt."
     },
     "hotkey": {
       "name": "Tastenkürzel",
+      "searchHotkey": "Befehle suchen",
+      "coreCommands": "Core-Befehle",
+      "pluginCommands": "Plugin-Befehle",
+      "addHotkey": "Tastenkürzel hinzufügen",
+      "removeHotkey": "Tastenkürzel {text} entfernen",
       "waitHotkey": "Tastenkürzel drücken..."
     },
     "internalPlugins": {
@@ -94,7 +125,9 @@
       "githubProxy": "Github-Proxy",
       "githubProxyDesc": "Proxy von Github zum Laden der Plugin-Liste und zum Herunterladen von Plugins.",
       "searchPlugin": "Plugins suchen:",
-      "pluginList": "Plugin-Liste",
+      "pluginList": "Plugin-Liste ({0} Plugins)",
+      "sortByLastUpdate": "Nach letztem Update sortieren (neueste zuerst)",
+      "sortByDownloads": "Nach Download-Zahl sortieren (meiste zuerst)",
       "reloadPluginList": "Plugin-Liste neu laden",
       "author": "Autor",
       "lastUpdate": "Zuletzt aktualisiert",
@@ -103,16 +136,29 @@
       "installToGlobal": "Global",
       "installToGlobalDesc": "Global installieren",
       "installToVault": "Vault",
-      "installToVaultDesc": "In Vault installieren"
+      "installToVaultDesc": "In Vault installieren",
+      "installed": "Installiert",
+      "readmeView": "README",
+      "readmeViewDesc": "Lädt die README.md dieses Plugin-Repositories herunter und rendert sie.",
+      "readmeCollapse": "Einklappen",
+      "readmeLoading": "Wird geladen…",
+      "readmeNotFound": "Kein README in diesem Repository gefunden.",
+      "unsupportedPlatform": "Nicht verfügbar für {0}",
+      "unsupportedPlatformDesc": "Dieses Plugin unterstützt nur {0}."
     },
     "plugins": {
       "name": "Installierte Plugins",
       "searchPlugin": "Plugins suchen:",
       "titleInstalled": "Installiertes Plugin ({0} installiert)",
-      "checkForUpdate": "Nach Updates suchen",
-      "checkingForUpdate": "Suche nach Updates... ({0}/{1})",
       "update": "Aktualisieren",
-      "uninstall": "Deinstallieren"
+      "uninstall": "Deinstallieren",
+      "openFolder": "Plugin-Ordner öffnen",
+      "statusUpdating": "{0} wird aktualisiert…",
+      "statusUninstalling": "{0} wird deinstalliert…",
+      "statusUpdated": "{0} aktualisiert.",
+      "statusUninstalled": "{0} deinstalliert.",
+      "statusUpdateFailed": "Aktualisieren von {0} fehlgeschlagen.",
+      "statusUninstallFailed": "Deinstallieren von {0} fehlgeschlagen."
     },
     "about": {
       "name": "Über",
@@ -122,10 +168,20 @@
       "labelAuthor": "Autor",
       "labelHomepage": "Homepage",
       "buttonUpdate": "Aktualisieren",
+      "changelogView": "Änderungsprotokoll",
+      "changelogViewDesc": "Lädt das CHANGELOG.md dieses Repositories herunter und rendernt es.",
+      "changelogCollapse": "Zuklappen",
+      "changelogLoading": "Wird geladen…",
+      "changelogNotFound": "Kein Änderungsprotokoll in diesem Repository gefunden.",
       "coreUpToDate": "Typora Community Plugin ist auf dem neuesten Stand.",
       "coreUpdateSuccessful": "Typora Community Plugin-Update erfolgreich. (Typora muss neu gestartet werden)",
       "lang": "Sprache",
-      "langDesc": "Anzeigesprache des Typora Community Plugin. (Typora muss neu gestartet werden)"
+      "langDesc": "Anzeigesprache des Typora Community Plugin. (Typora muss neu gestartet werden)",
+      "debugDownloadUrl": "Debug-Download-URL",
+      "debugDownloadUrlDesc": "Geben Sie die Download-URL für das Core-Update-Paket ein, für die Entwicklungs-Debugging",
+      "debugDownloadEmpty": "Bitte geben Sie zuerst eine Download-URL ein",
+      "autoCheckForUpdates": "Automatisch nach Updates suchen",
+      "hasUpdate": "Update verfügbar"
     }
   },
   "ribbon": {
@@ -138,6 +194,10 @@
     "vaultSettingOfPlugin": "Plugin-Einstellungen öffnen (Vault)"
   },
   "sidebar": {
+    "fileExplorer": {
+      "more": "Mehr",
+      "emptyMenu": "(Leer)"
+    },
     "search": {
       "commonMode": "Suchen",
       "advancedMode": "Erweiterte Suche",
@@ -156,10 +216,18 @@
       "noFile": "Keine Datei ist geöffnet."
     }
   },
+  "statusBar": {
+    "commandToggle": "Statusleiste umschalten"
+  },
   "workspace": {
     "commandSplitRight": "Arbeitsbereich: Rechts teilen",
     "commandSplitDown": "Arbeitsbereich: Unten teilen",
     "commandReset": "Arbeitsbereich: Zurücksetzen",
-    "fileContextMenuSplitRight": "Rechts öffnen"
+    "commandToggleRightSplit": "Arbeitsbereich: Rechte Seitenleiste umschalten",
+    "fileContextMenuSplitRight": "Rechts öffnen",
+    "rightSplit": {
+      "toggleButton": "Seitenleiste rechts umschalten",
+      "empty": "Diese Seitenleiste ist leer."
+    }
   }
 }
