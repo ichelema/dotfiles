@@ -25,3 +25,7 @@
 #write .md-fences {
   background: var(--hypr-surface);
 }
+
+body.typora-node {
+  background: var(--hypr-bg);
+}
