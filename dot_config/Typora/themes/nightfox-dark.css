@@ -21,3 +21,7 @@
   --hypr-cyan: #63CDCF;
   --hypr-orange: #F4A261;
 }
+
+#write .md-fences {
+  background: var(--hypr-surface);
+}
