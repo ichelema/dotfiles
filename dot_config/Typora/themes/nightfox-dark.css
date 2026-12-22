@@ -31,3 +31,34 @@
 body.typora-node {
   background: var(--hypr-bg);
 }
+
+#write .md-fences {
+  --hypr-fg: #DFDFE0;
+  --hypr-muted: #9BABC1;
+  --hypr-magenta: #BAA1E2;
+  --hypr-orange: #F6B079;
+  --hypr-green: #9CCBB3;
+  --hypr-blue: #93B5E3;
+  --hypr-red: #E8899E;
+}
+
+.cm-s-inner .cm-variable-2 {
+  color: var(--hypr-blue);
+}
+
+.cm-s-inner .cm-operator {
+  color: #7AD5D6;
+}
+
+.cm-s-inner .cm-attribute,
+.cm-s-inner .cm-variable-3,
+.cm-s-inner .cm-type,
+.cm-s-inner .cm-builtin,
+.cm-s-inner .cm-meta,
+.cm-s-inner .cm-qualifier {
+  color: #E0C989;
+}
+
+.cm-s-inner .cm-string-2 {
+  color: var(--hypr-green);
+}
