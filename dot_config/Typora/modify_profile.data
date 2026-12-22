@@ -2,7 +2,7 @@
 # Preferenze di Typora in ~/.config/Typora/profile.data (solo Linux, VPS compresa).
 # Typora salva il file come JSON codificato in esadecimale, insieme a stato runtime
 # (finestra, zoom corrente, uuid, versione, fine riga). Lo script imposta solo le
-# chiavi di PREFS e conserva tutto il resto.
+# chiavi di PREFS e conserva tutto il resto, tema compreso: il tema è di ogni macchina.
 # - File assente (stdin vuoto): non lo crea; le preferenze arrivano al primo apply
 #   dopo il primo avvio di Typora.
 # - Nessuna chiave da cambiare: restituisce il file identico, così `chezmoi status`
@@ -13,9 +13,6 @@ import json
 import sys
 
 PREFS = {
-    "theme": "github.css",
-    "darkTheme": "github-dark-default.css",
-    "useSeparateDarkTheme": True,
     "useCustomFontSize": True,
     "customFontSize": 12,
     "customZoom": True,
