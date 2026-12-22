@@ -6,7 +6,7 @@
     "sansSerif": null, // String - Defaults to "Arial".
     "monospace": null // String - Defaults to "Courier New".
   },
-  "autoHideMenuBar": true, //Boolean - Auto hide the menu bar unless the `Alt` key is pressed. Default is false.
+  "autoHideMenuBar": false, //Boolean - Auto hide the menu bar unless the `Alt` key is pressed. Default is false.
 
   // Array - Search Service user can access from context menu after a range of text is selected. Each item is formatted as [caption, url]
   "searchService": [
@@ -16,9 +16,11 @@
   // Custom key binding, which will override the default ones.
   // see https://support.typora.io/Shortcut-Keys/#windows--linux for detail
   "keyBinding": {
-    // for example: 
+    // for example:
     // "Always on Top": "Ctrl+Shift+P"
     // All other options are the menu items 'text label' displayed from each typora menu
+    "Source Code Mode": "F2",
+	"Toggle Sidebar": "F4"
   },
 
   "monocolorEmoji": false, //default false. Only work for Windows

@@ -3,7 +3,6 @@
 # la vecchia cartella resterebbe e Claude Code caricherebbe due mod con agenti doppi.
 .claude/mods/gpt-bridge
 # File di Typora arrivati dalla config Windows, sostituita da quella Linux il 2026-12-22.
-.config/Typora/themes/base.user.css
 .config/Typora/themes/github-dark-default.css
 .config/Typora/themes/github-dark-dimmed.css
 .config/Typora/themes/github-dark-high-contrast.css

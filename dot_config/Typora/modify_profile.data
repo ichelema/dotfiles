@@ -15,7 +15,7 @@ import sys
 
 PREFS = {
     "useCustomFontSize": True,
-    "customFontSize": 13,
+    "customFontSize": 12,
     "customZoom": True,
     "zoomFactor": 1,
     "strict_mode": True,
@@ -33,6 +33,16 @@ PREFS = {
     "noHintForOpenLink": True,
     "noWarnigForFocusMode": True,
     "noWarnigForDeleteFile": True,
+    "zoomByMouse": True,
+    "match_pari_markdown": True,
+    "enable_highlight": True,
+    "auto_expand_block": False,
+    "show_line_numbers_for_fence": True,
+    "can_collapse_outline_panel": True,
+    "framelessWindow": True,
+    "noHintForUnibody": True,
+    "customWordsPerMinute": True,
+    "wordsPerMinute": 382,
 }
 
 # Tema generato da Hyprland: dove manca (VPS) resta quello scelto sulla macchina.
