@@ -101,9 +101,11 @@ CLAUDE.md
 # Su Windows la config resta locale in %APPDATA%\Typora
 .config/Typora
 .config/Typora/**
-# Lexend: font di Typora (base.user.css), solo Linux
+# Font di Typora e Obsidian, solo Linux
 .local/share/fonts/Lexend
 .local/share/fonts/Lexend/**
+.local/share/fonts/LexicaUltralegible
+.local/share/fonts/LexicaUltralegible/**
 {{- end }}
 {{- if and (ne .chezmoi.os "linux") (ne .chezmoi.os "darwin") }}
 # zsh: ponte ZDOTDIR, API key e funzioni comuni a Linux e macOS (non Windows)
