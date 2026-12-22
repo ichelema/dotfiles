@@ -2,7 +2,7 @@
 # Preferenze di Typora in ~/.config/Typora/profile.data (solo Linux, VPS compresa).
 # Typora salva il file come JSON codificato in esadecimale, insieme a stato runtime
 # (finestra, zoom corrente, uuid, versione, fine riga). Lo script imposta solo le
-# chiavi di PREFS e conserva tutto il resto, tema compreso: il tema è di ogni macchina.
+# chiavi di PREFS e conserva tutto il resto.
 # - File assente (stdin vuoto): non lo crea; le preferenze arrivano al primo apply
 #   dopo il primo avvio di Typora.
 # - Nessuna chiave da cambiare: restituisce il file identico, così `chezmoi status`
@@ -10,34 +10,34 @@
 # - Formato non riconosciuto: restituisce il file identico.
 # Typora riscrive il file alla chiusura: esegui l'apply con Typora chiuso.
 import json
+import os
 import sys
 
 PREFS = {
     "useCustomFontSize": True,
-    "customFontSize": 12,
+    "customFontSize": 13,
     "customZoom": True,
     "zoomFactor": 1.2,
-    "zoomByMouse": True,
     "strict_mode": True,
     "copy_markdown_by_default": True,
     "preLinebreakOnExport": True,
-    "match_pari_markdown": True,
     "prettyIndent": True,
-    "enable_highlight": True,
-    "auto_expand_block": False,
-    "show_line_numbers_for_fence": True,
+    "indentSize": 4,
+    "preset_spell_check": "it",
+    "restoreWhenLaunch": "0",
     "enableAutoSave": True,
     "useTreeStyle": True,
     "listSortType": 0,
     "treeSortType": 0,
-    "can_collapse_outline_panel": True,
     "showToolbar": True,
-    "framelessWindow": True,
-    "noHintForUnibody": True,
     "noHintForOpenLink": True,
-    "customWordsPerMinute": True,
-    "wordsPerMinute": 382,
+    "noWarnigForFocusMode": True,
+    "noWarnigForDeleteFile": True,
 }
+
+# Tema generato da Hyprland: dove manca (VPS) resta quello scelto sulla macchina.
+if os.path.exists(os.path.expanduser("~/.config/hypr/themes/current/theme/Applications/typora.css")):
+    PREFS.update({"theme": "hypr.css", "useSeparateDarkTheme": False})
 
 raw = sys.stdin.read()
 text = raw.strip()

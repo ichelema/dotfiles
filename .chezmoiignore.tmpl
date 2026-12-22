@@ -160,3 +160,8 @@ CLAUDE.md
 .config/sway-termway
 .config/sway-termway/**
 {{- end }}
+{{- if index . "vps" }}
+# Typora: il tema hypr segue Hyprland, assente sulla VPS
+.config/Typora/themes/hypr.css
+.config/Typora/themes/hypr-base.css
+{{- end }}
