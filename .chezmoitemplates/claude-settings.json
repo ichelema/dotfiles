@@ -233,6 +233,10 @@
   "pluginConfigs": {
     "prismantis@inline": { "options": { "theme": "nord", "tableStyle": "box", "toolStyle": "hide", "toolRows": true, "toolOutput": "quiet", "promptStyle": "framed", "headingStyle": "banner", "diffStyle": "bar", "codeStyle": "framed", "listMarker": "dash", "maxColumns": "180", "promptMaxColumns": "180", "statusMatrix": "summary", "testMatrix": "report", "benchTable": "trend", "schemaTable": "full", "treeTable": "full", "pivotTable": "transpose", "planStyle": "card", "promptCopyButtons": true, "keyPointHint": true, "messageNav": true{{ if eq .chezmoi.os "darwin" }}, "latex": true{{ end }} } },
     "aside@inline": { "options": { "maxHistory": 20 } },
+{{- /* solo dove la mod è installata: con l'hook legacy di Trinity acceso darebbe due blocchi (ICH-505 di hindsight-mod) */}}
+{{- if index . "vps" }}
+    "hindsight-mod@inline": { "options": { "knowledge_page_mode": "live" } },
+{{- end }}
     "prompt-rail@inline": { "options": { "mode": "horizontal" } },
     "cache-tax@claude-code-mods": { "options": { "display": "band" } },
     "filetree@claude-code-filetree": { "options": {
