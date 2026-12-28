@@ -237,8 +237,8 @@
 {{- if index . "vps" }}
     "hindsight-mod@inline": { "options": { "knowledge_page_mode": "live" } },
 {{- end }}
-    "prompt-rail@inline": { "options": { "mode": "horizontal" } },
-    "cache-tax@claude-code-mods": { "options": { "display": "band" } },
+    "prompt-rail@inline": { "options": { "mode": "below" } },
+    "cache-tax@claude-code-mods": { "options": { "display": "status" } },
     "filetree@claude-code-filetree": { "options": {
       "start": "off",
       "column": "size",
