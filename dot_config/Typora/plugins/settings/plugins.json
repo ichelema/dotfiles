@@ -1,6 +1,9 @@
 {
+  "AlexShyXie.callout-copy-button": true,
   "typora-community-plugin.callout": true,
+  "typora-community-plugin.code-folding": true,
   "typora-community-plugin.codeblock-copy-button": true,
+  "typora-community-plugin.codeblock-highlight-mapper": true,
   "typora-community-plugin.collapsible-section": true,
   "typora-community-plugin.hide-assets-folder": true,
   "typora-community-plugin.image-location": true,

@@ -1,0 +1,12 @@
+{
+  "id": "AlexShyXie.callout-copy-button",
+  "name": "Callout Copy Button",
+  "description": "Add copy buttons to callout. Three independent toggles: select the whole callout, copy the body as plain text, copy the body as Markdown. Ported from alythobani/obsidian-callout-copy-buttons.",
+  "author": "AlexShyXie",
+  "authorUrl": "https://github.com/AlexShyXie",
+  "repo": "AlexShyXie/typora-callout-copy-buttons",
+  "version": "0.0.1",
+  "minAppVersion": "1.8.0",
+  "minCoreVersion": "2.8.2",
+  "platforms": ["win32", "linux", "darwin"]
+}
