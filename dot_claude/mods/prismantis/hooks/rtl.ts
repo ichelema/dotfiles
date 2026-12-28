@@ -1,8 +1,8 @@
-import type { Inline } from './markdown'
+import { DIRECTION, type Inline } from './markdown'
 
 type Dir = 'R' | 'L'
 export type Flow = { base: Dir; lines: Inline[][] }
-export type Shape = 'visual' | 'words' | 'logical' | 'mirror' | 'inverse' | 'engine'
+export type Shape = 'visual' | 'words' | 'pinned' | 'logical' | 'mirror' | 'inverse' | 'engine'
 
 export const TERMINALS = {
   warp: 'visual',
@@ -13,6 +13,7 @@ export const TERMINALS = {
   'windows-terminal': 'engine',
   'apple-terminal': 'inverse',
   kitty: 'words',
+  orca: 'pinned',
   iterm: 'mirror',
   gnome: 'logical',
   konsole: 'logical',
@@ -29,6 +30,7 @@ const LATIN = /[A-Za-zÀ-ɏ]/
 const MARK = /\p{M}/u
 const MIRROR: Record<string, string> = { '(': ')', ')': '(', '[': ']', ']': '[', '{': '}', '}': '{', '<': '>', '>': '<' }
 const DIGIT = /[0-9\u0660-\u0669\u06F0-\u06F9]/
+const ARABIC_POINT = /[٫٬]/
 const TERMINATOR = /[#%\u2030\u00B0$\u20AC\u00A3\u00A5\u20AA]/
 const COMMENT = /^(.*?)((?:^|\s)(?:#|\/\/)\s+)(.*)$/
 
@@ -66,6 +68,13 @@ const flatten = (nodes: Inline[], wrap: Fmt['wrap'] = []): Unit[] =>
     }
   })
 
+const DIRECTIONS = new RegExp(DIRECTION.source, 'g')
+
+export const dropsMarks = (shape: Shape) => shape === 'engine' || shape === 'mirror'
+
+export const undirected = (nodes: Inline[]): Inline[] =>
+  nodes.map(n => ('children' in n ? { ...n, children: undirected(n.children) } : n.kind === 'link' || !DIRECTION.test(n.text) ? n : { ...n, text: n.text.replace(DIRECTIONS, '') }))
+
 const sameFmt = (a: Fmt, b: Fmt) => a.leaf === b.leaf && a.href === b.href && a.wrap.length === b.wrap.length && a.wrap.every((k, i) => k === b.wrap[i])
 
 const leafNode = ({ leaf, href }: Fmt, text: string): Inline =>
@@ -85,19 +94,21 @@ const rebuild = (all: Unit[]): Inline[] => {
   return out
 }
 
+const firstStrong = (all: Unit[]) => all.map(u => classify(u.ch)).find(Boolean)
+
 const baseOf = (all: Unit[]): Dir => {
   const words = all.map(u => u.ch).join('').split(/\s+/)
   const rw = words.filter(w => R.test(w)).length
   const lw = words.filter(w => LATIN.test(w) && !R.test(w)).length
   if (rw !== lw) return rw > lw ? 'R' : 'L'
-  return all.map(u => classify(u.ch)).find(Boolean) ?? 'R'
+  return firstStrong(all) ?? 'R'
 }
 
 const turn = <U extends Unit>(us: U[]): U[] => us.map(u => ({ ...u, ch: MIRROR[u.ch] ?? u.ch })).reverse()
 
 const reorder = <U extends Unit>(all: U[], base: Dir): U[] => {
   const strong = all.map((u, i) => {
-    const own = classify(u.ch)
+    const own = ARABIC_POINT.test(u.ch) && DIGIT.test(all[i - 1]?.ch ?? '') && DIGIT.test(all[i + 1]?.ch ?? '') ? 'L' : classify(u.ch)
     if (own) return own
     if (u.fmt.leaf === 'code' || u.fmt.leaf === 'math' || u.fmt.leaf === 'path' || (u.fmt.leaf === 'link' && /^file:/i.test(u.fmt.href ?? ''))) return 'L'
     return byDigit(all, i) ? 'L' : null
@@ -126,9 +137,10 @@ const reorder = <U extends Unit>(all: U[], base: Dir): U[] => {
 }
 
 const LRM = '\u200E'
+const PIN = '\u034F'
 
 const bidiClass = (ch: string): string =>
-  ch === LRM ? 'L' : R.test(ch) ? 'R' : /[٠-٩]/.test(ch) ? 'AN' : /[0-9۰-۹]/.test(ch) ? 'EN' : /\p{L}/u.test(ch) ? 'L' : /[+-]/.test(ch) ? 'ES' : /[#$%°£€¥₪‰¢]/.test(ch) ? 'ET' : /[,.:/]/.test(ch) ? 'CS' : 'N'
+  ch === LRM ? 'L' : /[٠-٩٫٬]/.test(ch) ? 'AN' : R.test(ch) ? 'R' : /[0-9۰-۹]/.test(ch) ? 'EN' : /\p{L}/u.test(ch) ? 'L' : /[+-]/.test(ch) ? 'ES' : /[#$%°£€¥₪‰¢]/.test(ch) ? 'ET' : /[,.:/]/.test(ch) ? 'CS' : 'N'
 
 const levelsOf = (all: Unit[], base: Dir): number[] => {
   const t = all.map(u => bidiClass(u.ch))
@@ -208,8 +220,14 @@ const clusters = (text: string): string[] => units(text, { wrap: [], leaf: 'text
 
 const RUN = new RegExp(`(?:${R.source}|\\p{M})+`, 'gu')
 
+const LONE = /[،٫٬﴾﴿٠-٩۰-۹]/
+
+const PINNED_RUN = new RegExp(`${LONE.source}|${R.source}(?:(?!${LONE.source})${R.source}|\\p{M})*`, 'gu')
+
+const pinned = (text: string): string => text.replace(PINNED_RUN, run => clusters(run).reverse().join('') + PIN)
+
 const shapeText = (text: string, shape: Shape): string =>
-  !R.test(text) ? text : shape === 'words' ? text.replace(RUN, run => clusters(run).reverse().join('')) : shape === 'inverse' ? terminalBidi(units(text, { wrap: [], leaf: 'text' })).map(u => u.ch).join('') : text
+  shape === 'pinned' ? pinned(text) : !R.test(text) ? text : shape === 'words' ? text.replace(RUN, run => clusters(run).reverse().join('')) : shape === 'inverse' ? terminalBidi(units(text, { wrap: [], leaf: 'text' })).map(u => u.ch).join('') : text
 
 const shapeNodes = (nodes: Inline[], shape: Shape): Inline[] =>
   nodes.map(n => {
@@ -233,7 +251,7 @@ const HELD_EDGES: Fmt['leaf'][] = [...ISOLATED, 'link']
 
 const isolate = (all: Unit[]): Unit[] =>
   all.flatMap((u, i) => {
-    if (!ISOLATED.includes(u.fmt.leaf)) return [u]
+    if (!ISOLATED.includes(u.fmt.leaf) || bidiClass(u.ch) === 'L') return [u]
     const mark = { ch: LRM, fmt: u.fmt }
     const opens = i === 0 || !sameFmt(all[i - 1]!.fmt, u.fmt)
     const closes = i === all.length - 1 || !sameFmt(all[i + 1]!.fmt, u.fmt)
@@ -290,7 +308,7 @@ const breakLines = (all: Unit[]): Unit[][] => all.reduce<Unit[][]>((rows, u) => 
 
 export const flow = (nodes: Inline[], columns: number, measure: (s: string) => number, shape: Shape = 'visual', mark = true): Flow | null => {
   if (!containsRtl(nodes)) return null
-  const all = flatten(nodes)
+  const all = flatten(dropsMarks(shape) ? undirected(nodes) : nodes)
   const base = shape === 'mirror' ? 'R' : baseOf(all)
   const marked = mark && asWritten(shape) && base === 'R' && all.some(u => bidiClass(u.ch) === 'L')
   const logical = base === 'R' ? breakLines(all).flatMap(line => wrapUnits(line, columns - (marked ? measure(ROW_MARK_TEXT) : 0), measure)) : [all]
@@ -299,7 +317,7 @@ export const flow = (nodes: Inline[], columns: number, measure: (s: string) => n
     const built = rebuild(ordered(line, shape, base, lead))
     return lead ? [ROW_MARK, ...built] : built
   })
-  return { base, lines: shape === 'words' ? lines.map(line => shapeNodes(line, shape)) : lines }
+  return { base, lines: shape === 'words' || shape === 'pinned' ? lines.map(line => shapeNodes(line, shape)) : lines }
 }
 
 const visualText = (text: string, command = false): string => {
@@ -389,12 +407,12 @@ export type Held = { cells: string[]; from: number[] }
 
 const PLAIN: Fmt = { wrap: [], leaf: 'text' }
 
-const rightToLeft = <U extends Unit>(all: U[]): U[] => (baseOf(all) !== 'R' ? bindNumber(all) : all.some(u => bidiClass(u.ch) === 'L') ? terminalBidi(reorder(all, 'R')) : all)
+const rightToLeft = <U extends Unit>(all: U[], base = baseOf(all)): U[] => (base !== 'R' ? bindNumber(all) : all.some(u => bidiClass(u.ch) === 'L') ? terminalBidi(reorder(all, 'R')) : all)
 
-export const heldCell = (nodes: Inline[]): Flow | null => {
-  if (!containsRtl(nodes)) return null
-  const all = flatten(nodes)
-  return { base: baseOf(all), lines: [rebuild(rightToLeft(all))] }
+export const heldCell = (nodes: Inline[], whole: Inline[]): Flow => {
+  const all = flatten(whole)
+  const base = firstStrong(all) === 'R' ? 'R' : baseOf(all)
+  return { base, lines: [containsRtl(nodes) ? rebuild(rightToLeft(flatten(nodes), base)) : nodes] }
 }
 
 const byWords = (label: (words: Cell[]) => Cell[]) => (all: Cell[]): Cell[] => {
@@ -453,6 +471,20 @@ export const listMarker = (marker: string, shape: Shape): string => (shape === '
 export const holdEngine = (chars: string[]): Held => (chars.some(ch => R.test(ch)) ? hold(chars, engineLabel, [LRM, ' ']) : asIs(chars))
 
 export const holdVisual = (chars: string[]): Held => (chars.some(ch => R.test(ch)) ? hold(chars, visualLabel, [' ']) : asIs(chars))
+
+const holdPinned = (chars: string[], inks: readonly unknown[] = []): Held => {
+  const { cells, from } = holdVisual(chars)
+  const inWord = (at: number): boolean => R.test(cells[at] ?? '') && !LONE.test(cells[at]!)
+  const runs: number[][] = []
+  cells.forEach((_, at) => (inWord(at) && inWord(at - 1) && inks[from[at - 1]!] === inks[from[at]!] ? runs.at(-1)!.unshift(at) : runs.push([at])))
+  const pins = (run: number[]): boolean => R.test(cells[run[0]!]!) || LONE.test(cells[run[0]!]!)
+  return {
+    cells: runs.flatMap(run => [...run.map(at => cells[at]!), ...(pins(run) ? [PIN] : [])]),
+    from: runs.flatMap(run => (pins(run) ? [...run, run.at(-1)!] : run).map(at => from[at]!)),
+  }
+}
+
+export const labelHold = (shape: Shape): ((chars: string[], inks?: readonly unknown[]) => Held) | null => (shape === 'visual' ? holdVisual : shape === 'pinned' ? holdPinned : null)
 
 export const holdRow = (chars: string[]): Held => (chars.some(ch => R.test(ch)) ? holdText(chars) : asIs(chars))
 

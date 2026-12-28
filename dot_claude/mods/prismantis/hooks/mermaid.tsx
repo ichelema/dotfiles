@@ -5,26 +5,27 @@ import { ganttText, pieRgba, pieText } from './charts'
 import type { Ink } from './clipboard'
 import { artColors, artPicture } from './clipboard'
 import { drawFigure, isFigureLang } from './figure'
+import { flowPath } from './flow'
+import { flowCards } from './flow-cards'
 import { ratexColor } from './latex'
 import type { Block } from './markdown'
 import { decodeEntities } from './markdown'
 import type { Drawn } from './render'
 import { cells, graphemes, width } from './layout'
 import { artFace, heldLtr, mirrored, remember } from './render'
-import { asIs, hasRtl, holdEngine, holdRow, holdVisual, led } from './rtl'
+import { asIs, hasRtl, holdEngine, holdRow, labelHold, led } from './rtl'
 import type { Style, Theme } from './theme'
 import { gitGraphText } from './gitgraph'
 import { journeyText } from './journey'
 import { kanbanText } from './kanban'
 import { mindmapText } from './mindmap'
 import { quadrantText } from './quadrant'
-import { SVG_CELL_ASPECT, artSvg } from './svg'
+import { FIGURE_PIXELS, SVG_CELL_ASPECT, artSvg, diagramPage } from './svg'
 import { ARROW_HUE, BAD_HUE, GOOD_HUE, LINE_HUE, oneLine } from './textart'
 import { renderMermaidAscii, setChartSize } from './vendor/mermaid-text.js'
 
 const MAX_LINES = 80
 const MAX_CHARS = 8000
-const PAD = '\uFDD0'
 const textCache = new Map<string, string | null>()
 
 const chartSize = (columns: number, source = '') => {
@@ -34,12 +35,37 @@ const chartSize = (columns: number, source = '') => {
   return { width, height: Math.max(8, Math.min(20, Math.round(width * 0.3))) }
 }
 
-const padWide = (source: string) => (/^[\x00-\x7F]*$/.test(source) ? source : graphemes(source).map(g => (g.length === 1 && width(g) === 2 ? g + PAD : g)).join(''))
+const FIRST_STAND_IN = 0x3400
+const SYNTAX_START = /^[^\w\x80-\uffff]/
+const ASCII_ONLY = /^[\x00-\x7F]*$/
+type Padded = { text: string; restore: (art: string) => string }
+
+const padWide = (source: string): Padded => {
+  if (ASCII_ONLY.test(source)) return { text: source, restore: art => art }
+  const taken = source + labelEntities(source, false)
+  const held = new Map<string, string>()
+  const kept = new Map<string, string>()
+  let next = FIRST_STAND_IN
+  const standIn = (g: string): string => {
+    while (taken.includes(String.fromCharCode(next))) next++
+    const c = String.fromCharCode(next++)
+    held.set(g, c)
+    kept.set(c, g)
+    return c
+  }
+  const pad = standIn('')
+  const cell = (g: string) => (g.length === 1 || SYNTAX_START.test(g) ? g : (held.get(g) ?? standIn(g)))
+  const text = graphemes(source).map(g => {
+    const unit = cell(g)
+    return width(g) === 2 && unit.length === 1 ? unit + pad : unit
+  }).join('')
+  return { text, restore: art => [...art].map(c => kept.get(c) ?? c).join('') }
+}
 
 const unquoteCategories = (source: string) =>
   source.replace(/^(\s*x-axis\b[^[\n]*\[)([^\]\n]*)\]/m, (_, head: string, items: string) => `${head}${items.replace(/"([^"]*)"/g, (_q, s: string) => s.replaceAll(',', ' '))}]`)
 
-const BLOCK = /[█▀▄]/
+const BLOCK = /[▀▁-█]/
 
 const labelBars = (art: string, source: string): string => {
   const series = source.match(/^\s*(bar|line)\b.*$/gm) ?? []
@@ -73,7 +99,8 @@ const labelBars = (art: string, source: string): string => {
 
 const SIDEWAYS = /^(\s*(?:flowchart|graph)[ \t]+)(LR|RL)\b/
 const LABELED_EDGE = /\|[^|\n]+\||(?<![-.=])(?:--|==|-\.)[ \t]*[^-.=>\s]/
-const rowsBetween = (source: string) => (/^\s*(?:flowchart|graph)\b/.test(source) && !SIDEWAYS.test(source) && LABELED_EDGE.test(source) ? 3 : 1)
+const LABELED_STATE = /^\s*stateDiagram[^]*-->[^\n:]*:[ \t]*\S/
+const rowsBetween = (source: string) => ((LABELED_STATE.test(source) && !/^[^{]*\n\s*direction[ \t]+(LR|RL)\b/.test(source)) || (/^\s*(?:flowchart|graph)\b/.test(source) && !SIDEWAYS.test(source) && LABELED_EDGE.test(source)) ? 3 : 1)
 
 const SUPPORTED = /^(flowchart|graph|statediagram(-v2)?|xychart(-beta)?|sequencediagram|classdiagram|erdiagram|pie|gantt|quadrantchart|mindmap|journey|kanban|gitgraph)$/i
 
@@ -112,10 +139,12 @@ const artWidth = (art: string) => remember(artWidths, art, () => Math.max(...art
 
 export const mermaidText = (source: string, ascii: boolean, columns: number, pieColors = 0): string | null => mermaidArt(source, ascii, columns, pieColors)?.text ?? null
 
+const tooLong = (source: string): boolean => source.length > MAX_CHARS || source.split('\n').length > MAX_LINES
+
 const mermaidArt = (source: string, ascii: boolean, columns: number, pieColors: number, aspect = 2): ChartArt | null =>
   remember(fitted, `${ascii}:${columns}:${pieColors}:${aspect}:${source}`, () => {
     source = source.replace(INLINE_TAG, '')
-    if (source.length > MAX_CHARS || source.split('\n').length > MAX_LINES) return null
+    if (tooLong(source)) return null
     const own = OWN[kindOf(source).toLowerCase()]
     if (own) return own(labelEntities(source, false), ascii, columns, pieColors, aspect)
     const fits = (art: string | null) => art === null || artWidth(art) <= columns - 2
@@ -168,7 +197,7 @@ const seriesCache = new Map<string, number[][] | null>()
 
 const chartSeries = (source: string, ascii: boolean, columns: number): number[][] | undefined => {
   if (!/^\s*xychart/.test(source) || (source.match(/^\s*(bar|line)\b/gm) ?? []).length < 2) return undefined
-  const padded = padWide(source)
+  const padded = padWide(source).text
   const size = chartSize(columns, padded)
   return remember(seriesCache, `${ascii}:${size.width}:${source}`, () => {
     try {
@@ -182,14 +211,15 @@ const chartSeries = (source: string, ascii: boolean, columns: number): number[][
 
 const draw = (source: string, ascii: boolean, columns: number, gap = 3): string | null => {
   const isChart = /^\s*xychart/.test(source)
-  const padded = padWide(source)
+  const { text: padded, restore } = padWide(source)
   const size = chartSize(columns, isChart ? padded : '')
   const key = `${ascii}:${isChart ? size.width : 0}:${gap}:${source}`
   return remember(textCache, key, () => {
     try {
       if (isChart) setChartSize(size.width, size.height)
-      const art = renderMermaidAscii(prepared(padded), { useAscii: ascii, colorMode: 'none', paddingX: gap, paddingY: rowsBetween(padded) }).replace(/[ \t]+$/gm, '').trimEnd().replace(/▶/g, '►').replace(/◀/g, '◄')
-      return unshield((isChart ? labelBars(art, padded) : art.split('\n').filter(l => !/^[\s│|]*$/.test(l)).join('\n')).replaceAll(PAD, ''))
+      const source = prepared(padded)
+      const art = renderMermaidAscii(source, { useAscii: ascii, colorMode: 'none', paddingX: gap, paddingY: rowsBetween(source) }).replace(/[ \t]+$/gm, '').trimEnd().replace(/▶/g, '►').replace(/◀/g, '◄')
+      return restore(unshield(isChart ? labelBars(art, padded) : art.split('\n').filter(l => !/^[\s│|]*$/.test(l)).join('\n'))) || null
     } catch {
       return null
     }
@@ -278,7 +308,7 @@ const paint = (art: string, t: Theme, series?: number[][]): Painted => {
   })
   const tops = bars.map(x => {
     const r = grid.findIndex(row => BLOCK.test(row[x] ?? ''))
-    return r * 2 + (grid[r]![x] === '▄' ? 1 : 0)
+    return r * 8 + Math.max(0, 8 - ' ▁▂▃▄▅▆▇█'.indexOf(grid[r]![x]!)) % 8
   })
   const single = bars.length > 1 && bars.every((x, i) => i === 0 || x - ends[i - 1]! > 2)
   const barColor = (i: number) => (single ? (tops[i] === Math.min(...tops) ? t.emphasis ?? t.accent : t.quote) : next(i))
@@ -325,11 +355,11 @@ const painting = (theme: Theme, art: string, slices?: number[][], series?: numbe
 
 export const boxArt = ({ Box, Text }: ElementTable, style: Style, art: string, key: string, marks: [string[], Mark][] = [], slices?: number[][], series?: number[][]): RenderElement => {
   const { grid, colors } = painting(style.theme, art, slices, series)
-  const visual = style.reorder && style.shape === 'visual' && hasRtl(art)
+  const holdLabels = style.reorder && hasRtl(art) ? labelHold(style.shape) : null
   return (
     <Box key={key} flexDirection="column" paddingLeft={mirrored(style) ? 0 : 2}>
       {grid.map((row, i) => {
-        const { cells: chars, from } = mirrored(style) ? led(row, holdRow(row)) : style.shape === 'engine' ? holdEngine(row) : visual ? holdVisual(row) : asIs(row)
+        const { cells: chars, from } = mirrored(style) ? led(row, holdRow(row)) : style.shape === 'engine' ? holdEngine(row) : holdLabels ? holdLabels(row) : asIs(row)
         const marked: (Mark | undefined)[] = row.map(() => undefined)
         for (const [phrase, mark] of marks)
           for (let c = 0; c + phrase.length <= row.length; c++)
@@ -429,6 +459,20 @@ const capNote = (source: string) => {
   return lines > MAX_LINES ? `diagram too long to render (${lines} lines, max ${MAX_LINES})` : source.length > MAX_CHARS ? `diagram too long to render (${source.length} characters, max ${MAX_CHARS})` : 'diagram failed to render'
 }
 
+const OPEN_COLUMNS = 1000
+
+const openPage = (style: Style, source: string, pieColors: number): (() => string) | undefined => tooLong(source) ? undefined : () => {
+  const art = mermaidArt(source, style.mermaidAscii, OPEN_COLUMNS, pieColors, SVG_CELL_ASPECT)
+  return art ? diagramPage(artPicture(art.text, artColors(style), chartHues(painting(style.theme, art.text, art.slices, art.series))), `prismantis · ${kindOf(source) || 'mermaid'}`) : ''
+}
+
+const undrawn = (style: Style, source: string, narrowest: number, columns: number, pieColors: number): { note: string; open?: () => string } => {
+  const kind = unsupportedKind(source)
+  if (kind) return { note: `${kind} diagrams draw as source for now` }
+  if (narrowest === Infinity) return { note: capNote(source) }
+  return { note: `diagram too wide to render (${narrowest} cols, ${columns - 2} fit)`, open: openPage(style, source, pieColors) }
+}
+
 const drawnArt = (el: ElementTable, style: Style, blocks: Block[], columns: number): Drawn => {
   const drawn: Drawn = new Map()
   const pieColors = pieColorsOf(style)
@@ -442,13 +486,10 @@ const drawnArt = (el: ElementTable, style: Style, blocks: Block[], columns: numb
         const wide = art === null ? Infinity : artWidth(art.text)
         narrowest = Math.min(narrowest, wide)
         if (art === null || wide > columns - 2) continue
-        drawn.set(i, { element: chartElement(el, style, art, block, `b${i}`), art: art.text, hues: () => chartHues(painting(style.theme, art.text, art.slices, art.series)) })
+        drawn.set(i, { element: chartElement(el, style, art, block, `b${i}`), art: art.text, hues: () => chartHues(painting(style.theme, art.text, art.slices, art.series)), open: openPage(style, source, pieColors) })
         break
       }
-      if (!drawn.has(i) && !block.isOpen) {
-        const kind = unsupportedKind(source)
-        drawn.set(i, { note: kind ? `${kind} diagrams draw as source for now` : narrowest === Infinity ? capNote(source) : `diagram too wide to render (${narrowest} cols, ${columns - 2} fit)` })
-      }
+      if (!drawn.has(i) && !block.isOpen) drawn.set(i, undrawn(style, source, narrowest, columns, pieColors))
     }
   }
   for (const [i, block] of blocks.entries()) {
@@ -462,16 +503,32 @@ const drawnArt = (el: ElementTable, style: Style, blocks: Block[], columns: numb
 const MAX_SVG_CHARS = 131072
 const SVG_COLUMNS = 200
 
-const pictured = (el: ElementTable, style: Style, drawn: Drawn): Drawn => {
+const pictured = (el: ElementTable, style: Style, drawn: Drawn, pixels?: number, only = (_: number) => true): Drawn => {
   if (!('Svg' in el)) return drawn
   const colors = artColors(style)
   for (const [i, entry] of drawn) {
-    if (!entry.element || entry.art === undefined) continue
-    const source = artSvg(artPicture(entry.art, colors, entry.hues?.()))
+    if (!entry.element || entry.art === undefined || !only(i)) continue
+    const source = artSvg(artPicture(entry.art, colors, entry.hues?.(), true), pixels)
     if (source.length <= MAX_SVG_CHARS) drawn.set(i, { ...entry, scales: true, element: <el.Box key={`b${i}`} paddingLeft={2}><el.Svg source={source} alt={entry.art} /></el.Box> })
   }
   return drawn
 }
 
+const carded = (el: ElementTable, style: Style, blocks: Block[], drawn: Drawn): Drawn => {
+  if (style.flowStyle === 'boxes' || !style.mermaid) return drawn
+  const palette = diagramPalette(style.theme)
+  for (const [i, block] of blocks.entries()) {
+    if (block.kind !== 'code' || block.isOpen || !/^mermaid$/i.test(block.lang)) continue
+    const source = block.lines.join('\n')
+    const path = tooLong(source) ? null : flowPath(labelEntities(source.replace(INLINE_TAG, ''), true), text => unshield(decodeEntities(text)))
+    if (path) drawn.set(i, { ...drawn.get(i), note: undefined, fills: true, element: flowCards(el, style, path, palette, `b${i}`) })
+  }
+  return drawn
+}
+
 export const drawDiagrams = (el: ElementTable, style: Style, blocks: Block[], columns: number): Drawn =>
-  style.svgArt ? pictured(el, style, drawnArt(el, style, blocks, Math.max(columns, SVG_COLUMNS))) : drawnArt(el, style, blocks, columns)
+  style.svgArt
+    ? pictured(el, style, drawnArt(el, style, blocks, Math.max(columns, SVG_COLUMNS)))
+    : style.svgFigures
+      ? carded(el, style, blocks, pictured(el, style, drawnArt(el, style, blocks, columns), FIGURE_PIXELS, i => { const block = blocks[i]; return block?.kind === 'code' && isFigureLang(block.lang) }))
+      : drawnArt(el, style, blocks, columns)

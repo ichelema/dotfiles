@@ -789,3 +789,57 @@ test('messageNav prompts: ▲ under a long reply of Claude cut at the top goes t
   noteSeen(nav, 'r1', navKey('a long reply'), { first: 3, last: 10, of: 20 }, false)
   expect(navPress(nav, 'up')).toEqual({ to: 'p1' })
 })
+
+// local: il `framed` locale non segue clockPosition (#755) né promptTextAlign (#703), come promptAlign e promptWidth
+for (const surface of ['terminal', 'desktop'] as const) test(`framed ignores clockPosition below and promptTextAlign right on ${surface}: the time stays before the text`, { options: { promptStyle: 'framed', clock: '24h', clockPosition: 'below', promptTextAlign: 'right' } }, async ($, on) => {
+  mock.clock(on, { now: new Date(2026, 0, 10, 9, 7, 3).getTime() })
+  on('prompt.submit', (_, e) => ({ text: e.text, context: e.context }))
+  await $.prompt.submit({ text: 'ciao\nmondo', wait: false, origin: { kind: 'composer' } })
+  const ui = await $.ui.mount({ plugin: 'prismantis', component: 'UserMessage', requestId: `clock-${surface}`, props: { text: 'ciao\nmondo', origin: { kind: 'composer' } as never, isExpanded: true }, viewport: { columns: 80, rows: 10 }, surface })
+  expect(await ui.find({ key: 'framed' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^09:07 $/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^09:07$/ })).toBeUndefined()
+  expect((await ui.findAll({ type: 'Box' })).some(b => b.props.alignItems === 'flex-end' || b.props.justifyContent === 'flex-end')).toBe(false)
+  await ui.unmount()
+})
+
+// local: le note escono una volta per conversazione, quindi anche senza superfici collegate (#738) le porta solo il primo prompt
+for (const [surfaces, first] of [['desktop', true], ['terminal,desktop', true], ['terminal', false]] as const) test(`surfaces ${surfaces}, none attached yet: the first prompt ${first ? 'alone carries' : 'does not carry'} the render hints`, { options: { surfaces } }, async ($, on) => {
+  const seen: (readonly string[] | undefined)[] = []
+  mock.env(on, {})
+  on('session.surfaces', () => ({ value: [] }))
+  on('prompt.submit', (_, e) => {
+    seen.push(e.context)
+    return { text: e.text, context: e.context }
+  })
+  await $.prompt.submit({ text: 'plan it', wait: false, origin: { kind: 'composer' } })
+  await $.prompt.submit({ text: 'plan it', wait: false, origin: { kind: 'bridge' } })
+  expect(seen.map(c => (c ?? []).includes(FIGURE_HINT))).toEqual([first, false])
+})
+
+// local: con hide il gruppo non disegna niente, neanche il thinking di thinkingStyle (#735) e le miniature (#757)
+const pictureCall = { ...call('Read', { file_path: '/work/blue.png' }, 'pic-1'), output: { type: 'image', file: { base64: 'AAAA', type: 'image/png' } } }
+const pictureGroup = (on: On) => {
+  mock.env(on, { TERM: 'xterm-kitty', KITTY_WINDOW_ID: '1', HOME: '/home/me', FORCE_HYPERLINK: '0' })
+  on('session.version', () => ({ value: { version: '2.1.354', base: '2.1.354' } }))
+  on('ui.render', { component: 'ToolGroup' }, () => ({ type: 'engine' as const, ref: 0 }))
+  return { plugin: 'prismantis', surface: 'terminal' as const, component: 'ToolGroup' as const, props: { calls: [pictureCall], isActive: false, isExpanded: false }, viewport: { columns: 100, rows: 40, isFullscreen: true } }
+}
+
+test('hide: a group with a picture and a group of thinking alone draw nothing', { options: { toolStyle: 'hide', thinkingStyle: 'summary' } }, async ($, on) => {
+  const group = pictureGroup(on)
+  for (const calls of [[pictureCall], []]) {
+    const ui = await $.ui.mount({ ...group, requestId: `hide-${calls.length}`, props: { ...group.props, calls } })
+    expect(JSON.stringify(await ui.drawn())).not.toContain('"type":"engine"')
+    expect(await ui.find({ type: 'Text' })).toBeUndefined()
+    await ui.unmount()
+  }
+})
+
+for (const toolOutput of ['full', 'quiet'] as const) test(`folded with toolOutput ${toolOutput}: a finished group keeps Claude Code's thumbnails under its row (#757)`, { options: { toolStyle: 'folded', toolOutput } }, async ($, on) => {
+  const ui = await $.ui.mount(pictureGroup(on))
+  const drawn = JSON.stringify(await ui.drawn())
+  expect(drawn).toContain('"type":"engine"')
+  expect(drawn).toContain('Read')
+  await ui.unmount()
+})

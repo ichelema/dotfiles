@@ -9,7 +9,7 @@ import type { AnsiRun } from './ansi'
 import { ansiLines, hasAnsi, hasLook } from './ansi'
 import { CONTROL, displayText, DRIVE_PATH, inlineText, isPathSpelling, isWebLink, NAME, nestedBlocks, parseInline, PART, pathSpellings, texParses, texText } from './markdown'
 import type { Flow } from './rtl'
-import { LTR_BLANK, ROW_MARK, ROW_MARK_TEXT, WALL, codeVisual, commentTail, commentVisual, containsRtl, engineProse, flow, hasRtl, heldCell, listMarker, opensLatin, terminalLine } from './rtl'
+import { LTR_BLANK, ROW_MARK, ROW_MARK_TEXT, WALL, codeVisual, commentTail, commentVisual, containsRtl, dropsMarks, engineProse, flow, hasRtl, heldCell, listMarker, opensLatin, terminalLine, undirected } from './rtl'
 import type { Style, Theme } from './theme'
 import { statusEdge, statusFooter, statusHeavy, statusLook, statusOf, statusRows } from './status'
 import type { Bucket } from './status'
@@ -50,16 +50,20 @@ const sliceInline = (nodes: Inline[], from: number, to: number): Inline[] => {
 const hasLink = (nodes: Inline[]): boolean => nodes.some(n => n.kind === 'link' || ('children' in n && hasLink(n.children)))
 
 const headerRuns = (nodes: Inline[]): Inline[] =>
-  nodes.flatMap(n => (n.kind === 'footnote' ? [n] : 'children' in n ? headerRuns(n.children) : [{ kind: 'text' as const, text: n.text }]))
+  nodes.flatMap(n => (n.kind === 'footnote' || n.kind === 'link' ? [n] : 'children' in n ? headerRuns(n.children) : [{ kind: 'text' as const, text: n.text }]))
     .reduce<Inline[]>((out, n) => {
       const last = out[out.length - 1]
       return n.kind === 'text' && last?.kind === 'text' ? [...out.slice(0, -1), { kind: 'text', text: last.text + n.text }] : [...out, n]
     }, [])
 
+const flatRuns = (el: ElementTable, style: Style, runs: Inline[], key: string) => (hasLink(runs) ? renderInline(el, style, headerRuns(runs), key) : inlineText(runs))
+
 const HTTP_LINKS_FROM = [2, 1, 289]
 const EDITOR_LINKS_FROM = [2, 1, 294]
 const CLICKABLE_MARKS_FROM = [2, 1, 295]
 const MONO_TEXT_FROM = [2, 1, 299]
+const TOOL_PICTURES_FROM = [2, 1, 353]
+const FRESH_FILES_FROM = [2, 1, 333]
 
 const releaseFrom = (from: readonly number[]) => (base?: string): boolean => {
   const m = /^(\d+)\.(\d+)\.(\d+)/.exec(base ?? '')
@@ -77,6 +81,19 @@ export const takesClickableMarks = releaseFrom(CLICKABLE_MARKS_FROM)
 
 export const takesMonoText = releaseFrom(MONO_TEXT_FROM)
 
+export const drawsToolPictures = releaseFrom(TOOL_PICTURES_FROM)
+
+export const createsFreshFiles = releaseFrom(FRESH_FILES_FROM)
+
+export const asciiHref = (href: string): string => {
+  if (!/[^\x20-\x7e]/.test(href)) return href
+  try {
+    return new URL(href).href
+  } catch {
+    return encodeURI(href)
+  }
+}
+
 export const fileRoot = (distro?: string): string => (distro ? `file://wsl.localhost/${encodeURIComponent(distro)}` : 'file://')
 
 export type TerminalEnv = Partial<Record<'FORCE_HYPERLINK' | 'TERM_PROGRAM' | 'TERM_PROGRAM_VERSION' | 'TERM' | 'WT_SESSION' | 'LC_TERMINAL' | 'VTE_VERSION' | 'TERMINAL_EMULATOR', string>>
@@ -88,7 +105,7 @@ const versionOf = (value = ''): number[] => {
   return short ? [0, Number(short[1])] : value.split('.').map(n => Number.parseInt(n, 10))
 }
 
-const atLeast = (value: string | undefined, major: number, minor: number): boolean => {
+export const atLeast = (value: string | undefined, major: number, minor: number): boolean => {
   const [a = Number.NaN, b = Number.NaN] = versionOf(value)
   return a > major || (a === major && b >= minor)
 }
@@ -111,7 +128,7 @@ export const drawsHyperlinks = (env: TerminalEnv): boolean => {
     || env.TERMINAL_EMULATOR === 'JetBrains-JediTerm'
 }
 
-type Reach = Pick<Style, 'httpLinks' | 'editorLinks' | 'obsidianLinks' | 'slackTeams' | 'namedFileLinks' | 'fileLinks' | 'pathLinks' | 'fullPaths' | 'hyperlinks' | 'cwd' | 'home' | 'found' | 'editorPaths'>
+type Reach = Pick<Style, 'shape' | 'httpLinks' | 'editorLinks' | 'obsidianLinks' | 'slackTeams' | 'namedFileLinks' | 'fileLinks' | 'pathLinks' | 'fullPaths' | 'hyperlinks' | 'cwd' | 'home' | 'found' | 'lineLinks' | 'editorPaths'>
 
 const LAUNCHERS = new Set([
   'app', 'command', 'tool', 'terminal', 'pkg', 'mpkg', 'mobileconfig', 'prefpane', 'workflow', 'action', 'fileloc', 'inetloc', 'webloc',
@@ -249,16 +266,31 @@ const hidesFile = (reach: Reach, n: Extract<Inline, { kind: 'link' }>, href: str
 const FILE_NAMED = /\.[a-z0-9]{1,10}$/i
 const PATH_SHAPED = /[/\\\u2044\u2215\u2571\u29f8\ufe68\uff0f\uff3c]|^(~|file:)/i
 
-const namesHomeFile = (reach: Reach, n: Extract<Inline, { kind: 'link' }>, href: string): boolean => {
+const WINDOWS_TOP = /^(?:[a-z]:|[\\/]{2}[^\\/]+[\\/][^\\/]+)(?=[\\/]|$)/i
+
+const windowsPath = (path: string): string => `${/^[a-z]:/i.test(path) ? '/' : ''}${path.replace(/\\/g, '/')}`
+
+const ownFolder = (folder: string): string | undefined => {
+  const top = WINDOWS_TOP.exec(folder)?.[0]
+  const path = withoutSlash(top === undefined ? folder : windowsPath(folder))
+  const root = top === undefined ? '/' : windowsPath(top)
+  return path && path.startsWith('/') && path !== root && !/^\/mnt(\/[a-z])?$/i.test(path) ? path : undefined
+}
+
+const driveLower = (path: string): string => path.replace(/^\/[A-Z]:/, drive => drive.toLowerCase())
+
+const isUnder = (path: string, folder: string): boolean => driveLower(path).startsWith(`${driveLower(folder)}/`)
+
+const namesOwnFile = (reach: Reach, n: Extract<Inline, { kind: 'link' }>, href: string): boolean => {
   const root = reach.fileLinks ?? 'file://'
-  const home = withoutSlash(reach.home.replace(/\\/g, '/').replace(/^(?=[a-z]:)/i, '/'))
+  const owned = [reach.home, reach.cwd].flatMap(folder => ownFolder(folder) ?? [])
   const path = withoutSlash(linkPath(root, href))
-  if (!reach.namedFileLinks || !reach.hyperlinks || !home || home === '/' || path === undefined) return false
+  if (!reach.namedFileLinks || !reach.hyperlinks || owned.length === 0 || path === undefined || n.href.includes('\\')) return false
   const label = n.text.trim()
   if (label.replace(ZERO_WIDTH, '') !== label || PATH_SHAPED.test(label) || labelPath(reach, root, label) !== undefined) return false
   const name = label.replace(/[.,;:!?]+$/, '')
   if (FILE_NAMED.test(name) && label !== path.slice(path.lastIndexOf('/') + 1)) return false
-  return !path.split(/[\\/]/).some(part => part === '..' || part === '.') && path.startsWith(`${home}/`)
+  return !path.split(/[\\/]/).some(part => part === '..' || part === '.') && owned.some(folder => isUnder(path, folder))
 }
 
 const ZERO_WIDTH = /[\p{Cf}\u034f\u180e]/gu
@@ -289,7 +321,7 @@ const spoofs = (label: string, href: string): boolean => {
 
 const drawnLink = (n: Extract<Inline, { kind: 'link' }>, reach: Reach): Inline => {
   const href = reach.fileLinks !== null && /^file:/i.test(n.href) ? fileHref(reach.fileLinks, n.href) : n.href
-  if (!isHyperlink(n.href, reach) || encodedLength(href) > LINK_MAX || (hidesFile(reach, n, href) && !namesHomeFile(reach, n, href)) || spoofs(n.text, n.href)) return { kind: 'text', text: plainLink(n.text.replace(ZERO_WIDTH, ''), n.href) }
+  if (!isHyperlink(n.href, reach) || encodedLength(href) > LINK_MAX || (hidesFile(reach, n, href) && !namesOwnFile(reach, n, href)) || spoofs(n.text, n.href)) return { kind: 'text', text: plainLink(n.text.replace(ZERO_WIDTH, ''), n.href) }
   if (!reach.hyperlinks && /^file:/i.test(n.href)) return { kind: 'path', text: n.text }
   const slack = slackHref(reach, href)
   const target = slack !== undefined && encodedLength(slack) <= LINK_MAX ? slack : href
@@ -330,6 +362,23 @@ const editorShown = (reach: Reach, written: string): string => {
 const drawnPath = (n: Extract<Inline, { kind: 'path' }>, reach: Reach): Inline => {
   const href = reach.pathLinks && linksAsPath(n.text) ? pathHref(reach, n.text) : undefined
   return href === undefined || !opens(reach, href) ? n : { ...n, text: shownPath(reach, n.text, href), href }
+}
+
+const LINE_END = /(:\d+){1,2}$/
+
+const lineOf = (text: string): string => {
+  const m = /^:(\d+)(?::(\d+))?(?![\w%]|[.,:]\d)/.exec(text)
+  return m ? `#L${m[1]}${m[2] ? `C${m[2]}` : ''}` : ''
+}
+
+const withLines = (nodes: Inline[], reach: Reach): Inline[] =>
+  reach.lineLinks ? nodes.map((n, i) => (n.kind === 'path' && n.href !== undefined ? { ...n, href: `${n.href}${lineOf(nodes.slice(i + 1, i + 5).map(x => ('text' in x ? x.text : '')).join(''))}` } : n)) : nodes
+
+const lineCode = (n: Extract<Inline, { kind: 'code' }>, reach: Reach, draw: (code: Extract<Inline, { kind: 'code' }>) => Inline): Inline => {
+  const at = reach.lineLinks ? LINE_END.exec(n.text)?.index : undefined
+  if (at === undefined) return draw(n)
+  const path = draw({ ...n, text: n.text.slice(0, at) })
+  return path.kind === 'code' && path.href !== undefined ? { ...path, text: `${path.text}${n.text.slice(at)}`, href: `${path.href}${lineOf(n.text.slice(at))}` } : n
 }
 
 const drawnCode = (n: Extract<Inline, { kind: 'code' }>, reach: Reach): Inline => {
@@ -407,8 +456,7 @@ const isWholePath = (text: string): boolean => looseSpellings(text).some(m => m[
 const looseNode = (node: Inline, reach: Reach): Inline | Inline[] => {
   const n = linked(node, reach)
   if (n.kind === 'text') return loosePaths([n], reach)
-  // local: un code con l'href vscode:// di hooks/filelink.ts lo tiene
-  return n.kind === 'code' && n.href === undefined ? looseCode(n, reach) : n
+  return n.kind === 'code' && n.href === undefined ? lineCode(n, reach, code => looseCode(code, reach)) : n
 }
 
 const linked = (node: Inline, reach: Reach): Inline => {
@@ -417,18 +465,18 @@ const linked = (node: Inline, reach: Reach): Inline => {
   if ((n.kind === 'code' || n.kind === 'path') && reach.editorPaths?.has(n.text)) return { ...n, text: editorShown(reach, n.text), href: reach.editorPaths.get(n.text) }
   if (n.kind === 'link') return drawnLink(n, reach)
   if (n.kind === 'path') return drawnPath(n, reach)
-  if (n.kind === 'code') return drawnCode(n, reach)
+  if (n.kind === 'code') return lineCode(n, reach, code => drawnCode(code, reach))
   return 'children' in n ? { ...n, children: hyperlinks(n.children, reach) } : n
 }
 
 const hyperlinks = (nodes: Inline[], reach: Reach): Inline[] =>
-  reach.found?.size ? runsOf(nodes).flatMap(n => (Array.isArray(n) ? loosePaths(n, reach) : looseNode(n, reach))) : nodes.map(node => linked(node, reach))
+  withLines(reach.found?.size ? runsOf(nodes).flatMap(n => (Array.isArray(n) ? loosePaths(n, reach) : looseNode(n, reach))) : nodes.map(node => linked(node, reach)), reach)
 
 const spellingsIn = (nodes: Inline[]): string[] =>
   runsOf(nodes).flatMap(n => {
     if (Array.isArray(n)) return runSpellings(n).map(m => m[0])
     if ('children' in n) return spellingsIn(n.children)
-    return n.kind === 'code' && isWholePath(n.text) ? [n.text] : []
+    return n.kind === 'code' && isWholePath(n.text.replace(LINE_END, '')) ? [n.text] : []
   })
 
 const isPlainText = (lang: string): boolean => ['', 'text', 'txt', 'plain', 'plaintext'].includes(lang.toLowerCase())
@@ -478,7 +526,7 @@ export const pathsToProbe = (blocks: Block[], reach: Reach): string[] => {
   return nestedBlocks(blocks).flatMap(block => {
     const spellings = spelled.get(block) ?? inlinesOf(block).flatMap(spellingsIn)
     spelled.set(block, spellings)
-    const loose = reach.pathLinks ? spellings.flatMap(spelling => looseProbe(reach, spelling)?.key ?? []) : []
+    const loose = reach.pathLinks ? spellings.filter(spelling => reach.lineLinks || !LINE_END.test(spelling)).flatMap(spelling => looseProbe(reach, spelling.replace(LINE_END, ''))?.key ?? []) : []
     return [...loose, ...inlinesOf(block).flatMap(nodes => bareKeysIn(nodes, reach))]
   })
 }
@@ -487,7 +535,7 @@ export const toolPathsToProbe = (reach: Reach, inputs: unknown[]): string[] =>
   reach.pathLinks && reach.fileLinks !== null ? inputs.flatMap(input => PATH_FIELDS.flatMap(k => { const path = field(input, k); return path === undefined ? [] : bareKey(reach, toolHref(reach, path)) })) : []
 
 const hyperlinkBlock = (block: Block, reach: Reach): Block => {
-  const drawn = (nodes: Inline[]) => hyperlinks(nodes, reach)
+  const drawn = (nodes: Inline[]) => (dropsMarks(reach.shape) ? undirected(hyperlinks(nodes, reach)) : hyperlinks(nodes, reach))
   switch (block.kind) {
     case 'heading':
     case 'paragraph':
@@ -503,7 +551,7 @@ const hyperlinkBlock = (block: Block, reach: Reach): Block => {
       const links = block.lines.map(line => {
         const found = codeSpans(line).flatMap((span): CodeLink[] => {
           const node = drawn([spanNode(line, span)])[0]
-          return node?.kind === 'code' && node.href ? [{ ...span, href: node.href }] : []
+          return node?.kind === 'code' && node.href ? [{ ...span, href: `${node.href}${reach.lineLinks ? lineOf(line.slice(span.end)) : ''}` }] : []
         })
         return found.length ? found : undefined
       })
@@ -521,7 +569,7 @@ const drawable = (block: Block, reach: Reach): Block => {
   if (reach.editorPaths?.size) return hyperlinkBlock(block, reach)
   const cached = hyperlinked.get(block) ?? {}
   hyperlinked.set(block, cached)
-  const key = `${+reach.httpLinks}${+reach.editorLinks}${+reach.obsidianLinks}${[...reach.slackTeams].join()}${+reach.namedFileLinks}${+reach.hyperlinks}${+reach.fullPaths}${reach.fileLinks ?? ''}\0${reach.found?.size ?? 0}${reach.pathLinks ? `\0${reach.home}\0${reach.cwd}` : ''}`
+  const key = `${reach.lineLinks ? 'L' : ''}${reach.shape}${+reach.httpLinks}${+reach.editorLinks}${+reach.obsidianLinks}${[...reach.slackTeams].join()}${reach.namedFileLinks ? `1${reach.home}\0${reach.cwd}\0` : '0'}${+reach.hyperlinks}${+reach.fullPaths}${reach.fileLinks ?? ''}\0${reach.found?.size ?? 0}${reach.pathLinks ? `\0${reach.home}\0${reach.cwd}` : ''}`
   return (cached[key] ??= hyperlinkBlock(block, reach))
 }
 
@@ -604,38 +652,49 @@ const flows = new Map<string, Flow | null>()
 const flowOf = (style: Style, nodes: Inline[], columns: number, mark = !(style.inside && mirrored(style))) =>
   style.reorder && containsRtl(nodes) ? remember(flows, `${style.shape}\0${mark}\0${columns}\0${JSON.stringify(nodes)}`, () => flow(nodes, columns, width, style.shape, mark), 2000) : null
 
-const cellFlow = (style: Style, nodes: Inline[], held: boolean, mark: boolean) =>
-  held && style.reorder && containsRtl(nodes) ? remember(flows, `held\0${JSON.stringify(nodes)}`, () => heldCell(nodes), 2000) : flowOf(style, nodes, Infinity, mark)
+const cellFlow = (style: Style, nodes: Inline[], whole: Inline[], held: boolean, mark: boolean) =>
+  held && style.reorder && containsRtl(whole) ? remember(flows, `held\0${whole === nodes ? '' : JSON.stringify(whole)}\0${JSON.stringify(nodes)}`, () => heldCell(nodes, whole), 2000) : flowOf(style, nodes, Infinity, mark)
 
 const noteHover = (style: Style, note: number | undefined) =>
   note === undefined || style.noteKey === undefined ? {} : { hover: { scope: `fn:${style.noteKey}:${note}`, inverse: true } }
 
-const renderInline = (el: ElementTable, style: Style, nodes: Inline[], keyBase: string, numberFace: { color?: string } = { color: style.theme.number }): RenderElement[] => {
+const SOFT_BREAK: Inline = { kind: 'text', text: '\u200B' }
+
+const pinnedOnDesktop = (style: Style, text: string): boolean =>
+  style.gridFace === true && !/\s/.test(text.trim()) && (text !== text.trim() || longestWord(text) < width(text))
+
+const plainRun = ({ Text }: ElementTable, style: Style, text: string, key: string): RenderNode =>
+  pinnedOnDesktop(style, text) ? text : <Text key={key}>{text}</Text>
+
+const softBreak = ({ Text }: ElementTable, style: Style, text: string, key: string) =>
+  pinnedOnDesktop(style, text) ? <Text key={`${key}.b`}>{SOFT_BREAK.text}</Text> : null
+
+const renderInline = (el: ElementTable, style: Style, nodes: Inline[], keyBase: string, numberFace: { color?: string } = { color: style.theme.number }): RenderNode[] => {
   const { Text } = el
   const t = style.theme
   return nodes.map((n, i) => {
     const key = `${keyBase}.${i}`
     switch (n.kind) {
       case 'text':
-        return <Text key={key}>{n.text}</Text>
+        return plainRun(el, style, n.text, key)
       case 'strong':
-        return <Text key={key} bold color={t.strong}>{renderInline(el, style, n.children, key)}</Text>
+        return <Text key={key} bold color={t.strong}>{renderInline(el, style, n.children, key)}{softBreak(el, style, inlineText(n.children), key)}</Text>
       case 'emphasis':
-        return <Text key={key} italic color={t.emphasis}>{renderInline(el, style, n.children, key)}</Text>
+        return <Text key={key} italic color={t.emphasis}>{renderInline(el, style, n.children, key)}{softBreak(el, style, inlineText(n.children), key)}</Text>
       case 'strike':
-        return <Text key={key} strikethrough dimColor>{renderInline(el, style, n.children, key)}</Text>
+        return <Text key={key} strikethrough dimColor>{renderInline(el, style, n.children, key)}{softBreak(el, style, inlineText(n.children), key)}</Text>
       case 'code':
-        return <Text key={key} color={t.inlineCode}>{n.href === undefined ? n.text : <el.Link href={n.href} label={n.text} />}</Text>
+        return <Text key={key} color={t.inlineCode}>{n.href === undefined ? n.text : <el.Link href={asciiHref(n.href)} label={n.text} />}{softBreak(el, style, n.text, key)}</Text>
       case 'math':
         return <Text key={key} italic color={t.emphasis}>{n.text}</Text>
       case 'link':
-        return n.text === n.href ? <Text key={key} color={t.link}><el.Link href={n.href} /></Text> : <el.Link key={key} href={n.href}><Text color={t.link}>{n.text}</Text></el.Link>
+        return n.text === n.href ? <Text key={key} color={t.link}><el.Link href={asciiHref(n.href)} label={n.text} /></Text> : <el.Link key={key} href={asciiHref(n.href)}><Text color={t.link}>{n.text}{softBreak(el, style, n.text, key)}</Text></el.Link>
       case 'image':
         return <Text key={key} color={t.link}>{n.text}</Text>
       case 'number':
         return <Text key={key} {...numberFace}>{n.text}</Text>
       case 'path':
-        return <Text key={key} color={t.path}>{n.href === undefined ? n.text : <el.Link href={n.href} label={n.text} />}</Text>
+        return <Text key={key} color={t.path}>{n.href === undefined ? n.text : <el.Link href={n.href} label={n.text} />}{softBreak(el, style, n.text, key)}</Text>
       case 'dim':
         return n === ROW_MARK ? <Text key={key} color={t.rule}>{n.text}</Text> : <Text key={key} {...tintLook(n.tint)}>{n.text}</Text>
       case 'footnote':
@@ -946,7 +1005,7 @@ const linkedLine = ({ Text, Link }: ElementTable, style: Style, line: string, li
   let at = 0
   links.forEach(({ start, end, href }, i) => {
     if (start > at) pieces.push(line.slice(at, start))
-    pieces.push(<Link key={`l${i}`} href={href} label={line.slice(start, end)} />)
+    pieces.push(<Link key={`l${i}`} href={asciiHref(href)} label={line.slice(start, end)} />)
     at = end
   })
   if (at < line.length) pieces.push(line.slice(at))
@@ -1185,9 +1244,9 @@ const stackedTable = (el: ElementTable, style: Style, block: TableBlock, columns
   const t = style.theme
   const { labelW, room } = stackedPlan(block.header, columns)
   const separators = style.tableStyle !== 'minimal' && block.rows.length > 0
-  const label = (labels: Inline[][], i: number): RenderElement => {
-    if (!style.gridFace) return <Text bold color={t.tableHeader}>{labels[i] ? inlineText(padTo(labels[i]!, labelW)) : ' '.repeat(labelW)}</Text>
-    return <Box width={drawnCells(style, labelW)} flexShrink={0}><Text bold color={t.tableHeader}>{labels[i] ? inlineText(labels[i]!) : ''}</Text></Box>
+  const label = (labels: Inline[][], i: number, k: string): RenderElement => {
+    if (!style.gridFace) return <Text bold color={t.tableHeader}>{labels[i] ? flatRuns(el, style, padTo(labels[i]!, labelW), k) : ' '.repeat(labelW)}</Text>
+    return <Box width={drawnCells(style, labelW)} flexShrink={0}><Text bold color={t.tableHeader}>{labels[i] ? flatRuns(el, style, labels[i]!, k) : ''}</Text></Box>
   }
   const separator = (i: number): RenderElement => {
     if (!style.gridFace) return <Text key={`${key}.s${i}`} color={t.tableRule} dimColor={!t.tableRule}>{'─'.repeat(columns)}</Text>
@@ -1199,7 +1258,7 @@ const stackedTable = (el: ElementTable, style: Style, block: TableBlock, columns
   }
   const pairLine = (labels: Inline[][], values: Inline[][], c: number, i: number, k: string): RenderElement => (
     <Box key={`${k}.${c}.${i}`} flexDirection="row">
-      {label(labels, i)}
+      {label(labels, i, `${k}.${c}.h${i}`)}
       <Text>
         {' '}
         {values[i] ? pressInline(el, style, values[i]!, room, `${k}.${c}.v${i}`, tip) ?? renderInline(el, style, values[i]!, `${k}.${c}.v${i}`) : ''}
@@ -1272,8 +1331,6 @@ const laidWidth = (style: Style, widths: number[], columns: number, box: boolean
   Math.min(Math.floor(columns / DESKTOP_ROOM), widths.reduce((sum, w) => sum + drawnCells(style, w), 0) + (box ? 3 : gap) * Math.max(0, widths.length - 1) + (box ? 3 : 0))
 
 const laidLine = (style: Style) => (style.gridFace ? { flexWrap: 'nowrap' as const } : {})
-
-const SOFT_BREAK: Inline = { kind: 'text', text: '\u200B' }
 
 const laidBreak = (style: Style, runs: Inline[], floor: number): Inline[] => {
   const text = inlineText(runs)
@@ -1357,6 +1414,7 @@ const renderTable = (el: ElementTable, style: Style, block: Extract<Block, { kin
   const ruleChar = style.tableStyle === 'grid' ? '━' : '─'
   const justify = (c: number) =>
     base.align[c] === 'right' ? 'flex-end' : base.align[c] === 'center' ? 'center' : 'flex-start'
+  const cellSide = (c: number, isRight: boolean) => (isRight && base.align[c] !== 'center' ? 'flex-end' : justify(c))
 
   const rule = (k: string, heavy: boolean) => (
     <Box key={k} flexDirection="row" columnGap={columnGap} {...laidRuleSpace(style)}>
@@ -1382,7 +1440,7 @@ const renderTable = (el: ElementTable, style: Style, block: Extract<Block, { kin
       const cell = flowOf({ ...style, shape: 'visual' }, cells[c]!, Infinity)
       const content = cell ? cell.lines[0]! : cells[c]!
       const pad = Math.max(0, widths[c]! - width(inlineText(content)))
-      const side = cell?.base === 'R' && base.align[c] !== 'center' ? 'flex-end' : justify(c)
+      const side = cellSide(c, true)
       const before = side === 'flex-end' ? pad : side === 'center' ? Math.floor(pad / 2) : 0
       parts.push({ kind: 'text', text: ' '.repeat(before) }, ...(isHeader ? [{ kind: 'strong' as const, children: content }] : content), { kind: 'text', text: ' '.repeat(pad - before) })
     })
@@ -1390,25 +1448,25 @@ const renderTable = (el: ElementTable, style: Style, block: Extract<Block, { kin
     return <Text key={k}>{renderInline(el, style, terminalLine(parts), k)}</Text>
   }
 
-  const row = (cells: Inline[][], k: string, isHeader: boolean, border: (k: string, text: string) => RenderElement = bar, at?: number) => drawsTextRows(style, rtl) ? terminalRow(cells, k, isHeader) : (
+  const row = (cells: Inline[][], k: string, isHeader: boolean, border: (k: string, text: string) => RenderElement = bar, at?: number, whole = cells) => drawsTextRows(style, rtl) ? terminalRow(cells, k, isHeader) : (
     <Box key={k} flexDirection="row" columnGap={columnGap} alignItems="stretch" {...laidLine(style)}>
       {!box && lead(k)}
       {box && border(`${k}.l`, wall('│ '))}
       {order.map((c, i) => {
         const w = widths[c]!
-        const cell = cellFlow(style, cells[c]!, held, marked)
-        const content = laidBreak(style, cell ? cell.lines[0]! : cells[c]!, words[c]!)
-        const side = mirror ? (base.align[c] === 'center' ? 'center' : 'flex-start') : cell?.base === 'R' && block.align[c] !== 'center' ? 'flex-end' : justify(c)
-        const runs = isHeader ? headerRuns(content) : content
+        const cell = cellFlow(style, cells[c]!, whole[c]!, held, marked)
+        const content = cell ? cell.lines[0]! : cells[c]!
+        const side = mirror ? (base.align[c] === 'center' ? 'center' : 'flex-start') : cellSide(c, rtl || cell?.base === 'R')
+        const runs = laidBreak(style, isHeader ? headerRuns(content) : content, words[c]!)
         const face = isHeader ? { bold: true, color: t.tableHeader } : look(at)(c, cells[c]!, own({ color: t.tableText }))
         const numberFace = numberPaint(face, isHeader, t)
         const cellBox = (
           <Box key={`${k}.${c}`} {...tableColumn(style, w, shares[c]!, words[c]!)} {...laidCell(style, box)} justifyContent={side}>
             {pressInline(el, style, runs, w, `${k}.${c}.p`, tip, face, { justifyContent: side })
               ?? (isHeader
-                ? <Text bold color={t.tableHeader}>{runs.some(n => n.kind === 'footnote') ? renderInline(el, style, runs, `${k}.${c}`) : inlineText(runs)}</Text>
+                ? <Text bold color={t.tableHeader}>{style.gridFace || runs.some(n => n.kind !== 'text') ? renderInline(el, style, runs, `${k}.${c}`) : inlineText(runs)}</Text>
                 : mirror && inlineText(content).trim() === '' ? <Text>{' '.repeat(w)}</Text>
-                : <Text {...face}>{renderInline(el, style, content, `${k}.${c}`, numberFace)}</Text>)}
+                : <Text {...face}>{renderInline(el, style, runs, `${k}.${c}`, numberFace)}</Text>)}
           </Box>
         )
         return [i > 0 && (box ? border(`${k}.${c}s`, wall(' │ ')) : spacer(`${k}.${c}g`)), cellBox]
@@ -1419,14 +1477,14 @@ const renderTable = (el: ElementTable, style: Style, block: Extract<Block, { kin
 
   const wrappedRow = (cells: Inline[][], k: string, isHeader: boolean, at?: number) => {
     if (style.gridFace) return [row(cells, k, isHeader, laidWall(el, style), at)]
-    if (!isHeader && cells.some(hasLink)) return [row(cells, k, isHeader, clipped(Math.max(1, ...widths.map((w, c) => mostLines(shown(cells[c]!), w)))), at)]
+    if (cells.some(hasLink)) return [row(cells, k, isHeader, clipped(Math.max(1, ...widths.map((w, c) => mostLines(shown(cells[c]!), w)))), at)]
     const wrapped = widths.map((w, c) => {
       const content = cells[c]!
       if (natural[c]! <= w && !inlineText(content).includes('\n')) return [content]
       return wrapInline(isHeader ? headerRuns(content) : content, w)
     })
     return Array.from({ length: Math.max(...wrapped.map(l => l.length)) }, (_, i) =>
-      row(wrapped.map(l => l[i] ?? []), `${k}.${i}`, isHeader, undefined, at))
+      row(wrapped.map(l => l[i] ?? []), `${k}.${i}`, isHeader, undefined, at, cells))
   }
 
   if (box) {
@@ -1478,9 +1536,9 @@ const drawHeading = (el: ElementTable, style: Style, block: Extract<Block, { kin
   const label = inlineText(inline)
   switch (style.headingStyle) {
     case 'uppercase':
-      return <Text key={key} bold color={color}>{block.level === 1 ? label.toUpperCase() : label}</Text>
+      return <Text key={key} bold color={color}>{flatRuns(el, style, block.level === 1 ? headerRuns(inline).map(n => ('text' in n ? { ...n, text: n.text.toUpperCase() } : n)) : inline, key)}</Text>
     case 'underline':
-      return <Text key={key} bold underline={block.level <= 2} color={color}>{label}</Text>
+      return <Text key={key} bold underline={block.level <= 2} color={color}>{flatRuns(el, style, inline, key)}</Text>
     case 'banner':
       if (block.level === 1) return <Box key={key} alignSelf="flex-start" borderStyle="bold" borderColor={color} paddingX={1}><Text bold color={color}>{renderInline(el, style, inline, key)}</Text></Box>
       return block.level === 2
@@ -1722,9 +1780,9 @@ const renderList = (el: ElementTable, style: Style, block: Extract<Block, { kind
   )
 }
 
-export type CopyButton = (text: string | (() => string), key: string, label?: string, rich?: (() => string) | 'png', hues?: () => Hues) => RenderElement | null
+export type CopyButton = (text: string | (() => string), key: string, label?: string, rich?: (() => string) | 'png' | 'open', hues?: () => Hues) => RenderElement | null
 export type Hues = Ink[][]
-export type Drawn = Map<number, { element?: RenderElement; art?: string; hues?: () => Hues; note?: string; scales?: boolean }>
+export type Drawn = Map<number, { element?: RenderElement; art?: string; hues?: () => Hues; note?: string; open?: () => string; scales?: boolean; fills?: boolean }>
 export type FoldLook = { label?: string; face?: (folded: boolean) => RenderElement }
 export type Fold = (id: string, hidden: number, key: string, look?: FoldLook) => { folded: boolean; element: RenderElement; faced: boolean; around?: (rows: RenderElement, hover: TextHoverProps) => RenderElement } | null
 export type Tip = (note: number) => (() => void) | undefined
@@ -1849,7 +1907,11 @@ const copyAbove = (el: ElementTable, style: Style, b: number, element: RenderEle
   )
 }
 
-const markedRow = (el: ElementTable, key: string, element: RenderElement, float: Float, start: boolean) => {
+const standsBeside = (block: Block | undefined, drawn: ReturnType<Drawn['get']>): boolean => block?.kind === 'table' || (drawn?.art !== undefined && !drawn.fills)
+
+const takesRow = (block: Block, drawn: ReturnType<Drawn['get']>, rtl: boolean, rtlTable: boolean): boolean => !!drawn?.fills || (rtl && (block.kind === 'list' || rtlTable))
+
+const markedRow = (el: ElementTable, key: string, element: RenderElement, float: Float, start: boolean, fills = false) => {
   const { Box } = el
   const fits = shrinksToFit(element)
   const row = (
@@ -1860,7 +1922,7 @@ const markedRow = (el: ElementTable, key: string, element: RenderElement, float:
     </Box>
   )
   if (fits) return lane(el, key, row, start)
-  return <Box key={key} flexDirection="column" {...(start ? { alignItems: 'flex-end' as const } : { alignSelf: 'flex-start' as const })}>{row}</Box>
+  return <Box key={key} flexDirection="column" {...(start ? { alignItems: 'flex-end' as const } : fills ? {} : { alignSelf: 'flex-start' as const })}>{row}</Box>
 }
 
 type CodeBlock = Extract<Block, { kind: 'code' }>
@@ -1889,6 +1951,15 @@ const copyLabel = (style: Style, block: Block, art: unknown): string | undefined
   if (block.kind === 'table') return '⧉ md'
   if (isPlan(style, block)) return '⧉ copy plan'
   return art === undefined ? undefined : '⧉ source'
+}
+
+const openOf = (entry: { open?: () => string } | undefined, copy: CopyButton | undefined, key: string): RenderElement | null | undefined =>
+  entry?.open && copy?.(entry.open, key, '⤢ open', 'open')
+
+const noteRow = ({ Box, Text }: ElementTable, style: Style, note: string, open: (() => string) | undefined, copy: CopyButton | undefined, key: string): RenderElement => {
+  const text = <Text color={style.theme.codeComment}>{note}</Text>
+  const button = openOf({ open }, copy, key)
+  return button ? <Box flexDirection="row" columnGap={2}>{text}{button}</Box> : text
 }
 
 export const renderBlocks = (el: ElementTable, style: Style, blocks: Block[], columns: number, drawn: Drawn = new Map(), copy?: CopyButton, fold?: Fold, tip?: Tip): RenderElement[] => {
@@ -1924,7 +1995,7 @@ export const renderBlocks = (el: ElementTable, style: Style, blocks: Block[], co
     const first = text === undefined || isPlainCode ? null : copy?.(text, `copy${b}`, copyLabel(style, block, art))
     const second = first && art !== undefined ? copy?.(art, `art${b}`, '⧉ art') : null
     const html = first && block.kind === 'table' ? copy?.(() => tableText(block), `html${b}`, '⧉ html', () => tableHtml(block, rtlTables[b])) : null
-    return { first, second, html, png: second && copy?.(grid!, `png${b}`, '▣ png', 'png', hues) }
+    return { first, second, html, png: second && copy?.(grid!, `png${b}`, '▣ png', 'png', hues), open: second && openOf(drawn.get(b), copy, `open${b}`) }
   })
   const codeHead = (label: string, button: RenderElement | null, shell: number) => {
     if (!hover || !button) return null
@@ -1969,7 +2040,7 @@ export const renderBlocks = (el: ElementTable, style: Style, blocks: Block[], co
         const head = codeHead(label, button, shell.width)
         return (
           <Box key={key} flexDirection="column" alignSelf="flex-start" minWidth={head?.minWidth} {...shell.props}>
-            {note ? <Text color={t.codeComment}>{note}</Text> : null}
+            {note ? noteRow(el, style, note, drawn.get(b)?.open, copy, `open${b}`) : null}
             <Box flexDirection="row" justifyContent="space-between" columnGap={head ? 1 : 4}>
               <Text color={t.codeComment}>{label}</Text>
               {head ? head.marker : button}
@@ -1993,7 +2064,7 @@ export const renderBlocks = (el: ElementTable, style: Style, blocks: Block[], co
   })
   const composed = rendered.map((element, b) => {
     const block = blocks[b]!
-    const { first, second, html, png } = buttons[b]!
+    const { first, second, html, png, open } = buttons[b]!
     if (!first) return bareFigure(el, style, `c${b}`, element, rtlTables[b]!)
     const { Box } = el
     const hebrew = style.reorder && hasRtl(block.raw)
@@ -2002,14 +2073,15 @@ export const renderBlocks = (el: ElementTable, style: Style, blocks: Block[], co
     if (hover) {
       const wide = rtl && (block.kind === 'list' || block.kind === 'quote' || block.kind === 'alert' || rtlTables[b])
       const start = !!wide && (!!rtlTables[b] || leadSide(style, block, room(b)) === 'R')
-      return markedRow(el, `c${b}`, element, floating(fitted([first, second, html, png]), opensWithCopy(block), start), start)
+      return markedRow(el, `c${b}`, element, floating(fitted([first, second, html, png, open]), opensWithCopy(block), start), start, !!drawn.get(b)?.fills)
     }
     const button = second ? (
-      <el.Box key={`copies${b}`} flexDirection="row" columnGap={1}>
+      <el.Box key={`copies${b}`} flexDirection="row" flexWrap="wrap" columnGap={1}>
         {first}
         {second}
         {html}
         {png}
+        {open}
       </el.Box>
     ) : first
     return (block.kind === 'quote' || block.kind === 'alert' || block.kind === 'heading') && !mirrored(style) ? (
@@ -2017,11 +2089,11 @@ export const renderBlocks = (el: ElementTable, style: Style, blocks: Block[], co
         {element}
         {opensWithCopy(block) ? <Box alignSelf="flex-end">{button}</Box> : button}
       </Box>
-    ) : copyAbove(el, style, b, element, button, { mirror, wide: rtl && (block.kind === 'list' || rtlTables[b]!), rtlTable: rtlTables[b]! })
+    ) : copyAbove(el, style, b, element, button, { mirror, wide: takesRow(block, drawn.get(b), rtl, rtlTables[b]!), rtlTable: rtlTables[b]! })
   })
   const copied = cap === undefined ? composed : composed.map((element, b) => (base(b) === columns ? element : <el.Box key={`w${b}`} width={cap} flexDirection="column">{element}</el.Box>))
   const cut = budgetCut(copied)
-  const isFigure = (b: number) => b < cut && (blocks[b]?.kind === 'table' || drawn.get(b)?.art !== undefined)
+  const isFigure = (b: number) => b < cut && standsBeside(blocks[b], drawn.get(b))
   const out: RenderElement[] = []
   for (let b = 0; b < cut; b++) {
     if (!isFigure(b) || !isFigure(b + 1)) {
@@ -2110,7 +2182,7 @@ const toolGutter = ({ Box, Text }: ElementTable, style: Style, color: string | u
 
 const toolLayout = (el: ElementTable, style: Style, columns: number, label: string, color: string | undefined, running: boolean, text: RenderElement) => {
   const { Box, Text } = el
-  if (style.toolStyle !== "chat") return <Box flexDirection="row">{toolGutter(el, style, color, running)}{text}</Box>
+  if (style.toolStyle !== "chat") return <Box flexDirection="row" width="100%">{toolGutter(el, style, color, running)}<Box flexShrink={1} minWidth={0}>{text}</Box></Box>
   const w = Math.min(width(label) + 2, Math.max(20, Math.floor(columns * 0.6)))
   return (
     <Box flexDirection="row" justifyContent="flex-end" width="100%">
@@ -2141,6 +2213,39 @@ const MASCOT_COLOR = '#d77757'
 
 // folded: verde mentre gira, grigio a fine lavoro, rosso se fallisce.
 const stateColor = (t: Theme, failed: boolean, running: boolean) => (failed ? ERROR : running ? RUNNING : t.codeComment)
+
+export const holdsImage = (output: unknown): boolean => {
+  if (Array.isArray(output)) return output.some(holdsImage)
+  if (output === null || typeof output !== 'object') return false
+  const { type, isImage, content } = output as { type?: unknown; isImage?: unknown; content?: unknown }
+  return type === 'image' || isImage === true || holdsImage(content)
+}
+
+const COUNT_LINE_ROOM = 1000
+
+const overCountLine = ({ Box, Text }: ElementTable, columns: number, row: RenderElement, engine: RenderElement | undefined): RenderElement =>
+  engine ? (
+    <Box flexDirection="row">
+      <Box flexGrow={1} marginTop={-1}>{engine}</Box>
+      <Box flexDirection="column" flexShrink={0}>
+        <Box flexDirection="row">
+          <Box flexDirection="column" flexShrink={0} marginTop={-1} marginLeft={-3 * columns} marginRight={3 * columns}>
+            {engine}
+            <Box width={columns} />
+          </Box>
+          <Box marginLeft={-2 * columns} />
+          <Box flexDirection="column" flexShrink={0}>
+            <Box flexGrow={1} height={1} width={columns} overflow="hidden">
+              <Text>{Array(Math.ceil(2 * COUNT_LINE_ROOM / columns)).fill(' '.repeat(columns)).join('\n')}</Text>
+            </Box>
+            <Box marginTop={-1} width={columns}>{row}</Box>
+            <Box marginTop={-2} marginLeft={-COUNT_LINE_ROOM - columns} marginRight={columns}>{engine}</Box>
+          </Box>
+        </Box>
+      </Box>
+    </Box>
+  ) : row
+
 type Places = Pick<Style, 'cwd' | 'home'>
 
 const slashes = (path: string): string => path.replace(/\\/g, '/').replace(/\/+$/, '')
@@ -4313,20 +4418,20 @@ const renderExpandedShell = (el: ElementTable, style: Style, row: ToolRow & { ou
   )
 }
 
-const GROUPS: [RegExp, string, string][] = [
-  [/^(Bash|PowerShell)$/, 'ran', 'command'],
-  [/^Read$/, 'read', 'file'],
-  [/^(Write|Edit|MultiEdit|NotebookEdit)$/, 'edited', 'file'],
-  [/^(Grep|Glob)$/, 'searched', 'pattern'],
-  [/^(WebFetch|WebSearch)$/, 'fetched', 'page'],
-  [/^(Agent|Task)$/, 'delegated', 'task'],
+const GROUPS: [RegExp, string, string, string][] = [
+  [/^(Bash|PowerShell)$/, 'ran', 'running', 'command'],
+  [/^Read$/, 'read', 'reading', 'file'],
+  [/^(Write|Edit|MultiEdit|NotebookEdit)$/, 'edited', 'editing', 'file'],
+  [/^(Grep|Glob)$/, 'searched', 'searching', 'pattern'],
+  [/^(WebFetch|WebSearch)$/, 'fetched', 'fetching', 'page'],
+  [/^(Agent|Task)$/, 'delegated', 'delegating', 'task'],
 ]
 
-export const groupSummary = (calls: readonly { tool: string }[]): string => {
+export const groupSummary = (calls: readonly { tool: string }[], isRunning = false): string => {
   const counts = new Map<string, number>()
   for (const call of calls) {
-    const [, verb, noun] = GROUPS.find(([re]) => re.test(call.tool)) ?? [, 'used', call.tool.replace(MCP_PREFIX, '$1 ')]
-    const label = `${verb} ${noun}`
+    const [, past, now, noun] = GROUPS.find(([re]) => re.test(call.tool)) ?? [, 'used', 'using', call.tool.replace(MCP_PREFIX, '$1 ')]
+    const label = `${isRunning ? now : past} ${noun}`
     counts.set(label, (counts.get(label) ?? 0) + 1)
   }
   const parts = [...counts].map(([label, n]) => {
@@ -4341,19 +4446,25 @@ export const groupSummary = (calls: readonly { tool: string }[]): string => {
 // local: toolStyle folded con quiet. fold avvolge l'output Bash di una chiamata del gruppo (indice della chiamata).
 export type FoldResult = (i: number, result: RenderElement) => RenderElement
 
-const quietToolGroup = (el: ElementTable, style: Style, calls: readonly (ToolRow & { output?: unknown })[], isActive: boolean, columns: number, fold?: FoldResult): RenderElement => {
+const quietResults = (el: ElementTable, style: Style, calls: readonly (ToolRow & { output?: unknown })[], fold?: FoldResult): RenderElement[] => {
+  const isShell = (c: ToolRow) => c.tool === 'Bash' || c.tool === 'PowerShell'
+  return calls.flatMap((c, i) => (c.isErrored || c.output === undefined || !isShell(c) || isReadOnlyCall(c.tool, c.input) || holdsImage(c.output) ? [] : [<el.Box key={`o${i}`}>{fold ? fold(i, renderShellResult(el, style, c.output)) : renderShellResult(el, style, c.output)}</el.Box>]))
+}
+
+export const isUnfinished = (c: Omit<ToolRow, 'tool' | 'input'> & { output?: unknown }): boolean => c.isRunning || (c.output === undefined && !c.isErrored && !c.isInterrupted)
+
+const quietToolGroup = (el: ElementTable, style: Style, calls: readonly (ToolRow & { output?: unknown })[], isActive: boolean, columns: number, engine?: RenderElement, fold?: FoldResult): RenderElement => {
   const t = style.theme
   const failed = calls.filter(c => c.isErrored)
-  const running = isActive && calls.some(c => c.isRunning)
+  const running = isActive && calls.some(isUnfinished)
   const dot = failed.length ? t.codeFlag : running ? t.accent : t.number
   const labels = calls.map(c => callPieces(c, style)).filter((l, i, all) => pieceText(l) !== (i ? pieceText(all[i - 1]!) : undefined))
   const label = labels.map(pieceText).join(' · ')
   const reasons = failed.map((c, i) => renderFailure(el, style, c.output, `r${i}`)).filter((r): r is RenderElement => r !== undefined)
-  const isShell = (c: ToolRow) => c.tool === 'Bash' || c.tool === 'PowerShell'
-  const results = style.toolOutput === 'rows' ? [] : calls.flatMap((c, i) => (c.isErrored || c.output === undefined || !isShell(c) || isReadOnlyCall(c.tool, c.input) ? [] : [<el.Box key={`o${i}`}>{fold ? fold(i, renderShellResult(el, style, c.output)) : renderShellResult(el, style, c.output)}</el.Box>]))
-  const row = toolLayout(el, style, columns, label, dot, running, (
+  const results = style.toolOutput === 'rows' ? [] : quietResults(el, style, calls, fold)
+  const row = overCountLine(el, columns, toolLayout(el, style, columns, label, dot, running, (
     <el.Text wrap="truncate-end" dimColor={toolDim(style)}>{drawPieces(el, style, labels.flatMap((l, i) => (i ? [{ text: ' · ' }, ...l] : l)))}</el.Text>
-  ))
+  )), engine)
   if (!reasons.length && !results.length) return row
   return (
     <el.Box flexDirection="column">
@@ -4364,26 +4475,26 @@ const quietToolGroup = (el: ElementTable, style: Style, calls: readonly (ToolRow
   )
 }
 
-export const renderToolGroup = (el: ElementTable, style: Style, calls: readonly (ToolRow & { output?: unknown })[], isActive: boolean, columns = DEFAULT_COLUMNS, fold?: FoldResult): RenderElement => {
-  if (style.toolOutput !== 'full') return quietToolGroup(el, style, calls, isActive, columns, fold)
+export const renderToolGroup = (el: ElementTable, style: Style, calls: readonly (ToolRow & { output?: unknown })[], isActive: boolean, columns = DEFAULT_COLUMNS, engine?: RenderElement, fold?: FoldResult): RenderElement => {
+  if (style.toolOutput !== 'full') return quietToolGroup(el, style, calls, isActive, columns, engine, fold)
   const { Text } = el
   const t = style.theme
   const failed = calls.filter(c => c.isErrored).length
-  const running = isActive && calls.some(c => c.isRunning)
+  const running = isActive && calls.some(isUnfinished)
   const dot = failed ? t.codeFlag : running ? t.accent : t.number
   const last = calls[calls.length - 1]
   const lastFound = last ? targetOf(style, last.input, ['command', ...TARGET_FIELDS]) : {}
   const lastTarget = lastFound.target?.split('\n')[0]
-  const summary = groupSummary(calls)
+  const summary = groupSummary(calls, running)
   const label = `${summary}${failed ? ` · ${failed} failed` : ""}${lastTarget ? ` · last: ${lastTarget}` : ""}`
   if (style.toolStyle === 'folded') {
     const counts = new Map<string, { n: number; bad: boolean; running: boolean }>()
     for (const call of calls) {
       const name = kindOf(call.tool, 'Other')
       const seen = counts.get(name)
-      counts.set(name, { n: (seen?.n ?? 0) + 1, bad: (seen?.bad ?? false) || call.isErrored, running: (seen?.running ?? false) || (isActive && call.isRunning) })
+      counts.set(name, { n: (seen?.n ?? 0) + 1, bad: (seen?.bad ?? false) || call.isErrored, running: (seen?.running ?? false) || (isActive && isUnfinished(call)) })
     }
-    return toolLayout(el, style, columns, label, stateColor(t, failed > 0, running), running, (
+    return overCountLine(el, columns, toolLayout(el, style, columns, label, stateColor(t, failed > 0, running), running, (
       <Text wrap="truncate-end">
         {[...counts].map(([name, { n, bad, running: busy }], i) => (
           <Text key={name}>
@@ -4393,15 +4504,15 @@ export const renderToolGroup = (el: ElementTable, style: Style, calls: readonly 
           </Text>
         ))}
       </Text>
-    ))
+    )), engine)
   }
-  return toolLayout(el, style, columns, label, dot, running, (
+  return overCountLine(el, columns, toolLayout(el, style, columns, label, dot, running, (
       <Text wrap="truncate-end" dimColor={toolDim(style)}>
         <Text bold={!toolDim(style)} dimColor={toolDim(style)}>{summary}</Text>
         {failed ? <Text color={t.codeFlag}>{` · ${failed} failed`}</Text> : null}
         {lastTarget ? <Text dimColor>{drawPieces(el, style, [{ text: ' · last: ' }, { text: lastTarget, path: toolPath(last?.tool, lastFound.path) }])}</Text> : null}
       </Text>
-  ))
+  )), engine)
 }
 
 export const formatDuration = (ms: number): string => {
@@ -4453,7 +4564,8 @@ const headDot = (style: Pick<Style, 'smallDot'>): string => (style.smallDot ? '�
 
 const youHead = (style: Style): string => {
   if (style.promptAlign === 'left') return style.bubbleLabels === 'small' ? '● You' : `${headDot(style)}  You`
-  return style.bubbleLabels === 'small' ? 'You ● ' : `You  ${headDot(style)} `
+  if (style.bubbleLabels === 'small') return 'You ● '
+  return style.smallDot ? 'You  ● ' : 'You ⬤  '
 }
 
 const claudeHead = (style: Style): string => style.bubbleLabels === 'small' ? '● Claude' : `${headDot(style)}  Claude`
@@ -4504,17 +4616,23 @@ const hugsText = (style: Style, size: number | '100%'): boolean => style.gridFac
 
 const chatRoom = (style: Style, size: number | '100%') => (hugsText(style, size) ? { flexShrink: 1 } : { width: size, flexShrink: 0 })
 
-const chatPrompt = (el: ElementTable, style: Style, content: RenderElement, size: number | '100%'): RenderElement => {
+const textSide = (style: Style, size: number | '100%') => (style.promptTextAlign === 'right' && size !== '100%' ? { justifyContent: 'flex-end' as const } : {})
+
+const placeTime = (style: Style, sent: string | undefined): { time?: string; below?: string } =>
+  isChatPrompt(style) && style.clockPosition === 'below' ? { below: sent } : { time: sent }
+
+const chatPrompt = (el: ElementTable, style: Style, content: RenderElement, size: number | '100%', below?: string): RenderElement => {
   const color = youColor(style.theme)
   const width = style.promptWidth === 'full' ? '100%' : size
   const side = style.promptAlign === 'left' ? ('flex-start' as const) : ('flex-end' as const)
   const bubble = (
-    <el.Box borderStyle="round" borderColor={color} {...(style.promptStyle === 'bubble' ? { backgroundColor: promptFill(style.theme, style.background, color) } : {})} paddingX={1} {...chatRoom(style, width)}>{content}</el.Box>
+    <el.Box borderStyle="round" borderColor={color} {...(style.promptStyle === 'bubble' ? { backgroundColor: promptFill(style.theme, style.background, color) } : {})} paddingX={1} {...chatRoom(style, width)} {...textSide(style, size)}>{content}</el.Box>
   )
   return (
     <el.Box flexDirection="column" width="100%" {...(size === '100%' ? {} : { alignItems: side })}>
       {style.bubbleLabels === 'off' ? null : <el.Text color={color} bold>{youHead(style)}</el.Text>}
       {hugsText(style, width) ? <el.Box flexDirection="row" justifyContent={side} width={`${Math.round(CHAT_SHARE * 100)}%`}>{bubble}</el.Box> : bubble}
+      {below === undefined ? null : <el.Text color={style.theme.number}>{below}</el.Text>}
     </el.Box>
   )
 }
@@ -4524,8 +4642,11 @@ const promptMark = (el: ElementTable, style: Style, rtl: boolean, tall: number):
   return style.promptStyle === 'bar' && tall > 1 ? quoteBar(el, glyph, style.theme.accent, tall) : <el.Text color={style.theme.accent} bold>{glyph}</el.Text>
 }
 
-export const renderUserPrompt = (el: ElementTable, style: Style, typed: string, columns: number, time?: string, paste?: DrawPaste): RenderElement => {
+const linesEnd = (style: Style, hebrew: boolean, rtl: boolean): boolean => (hebrew ? rtl : isChatPrompt(style) && style.promptTextAlign === 'right')
+
+export const renderUserPrompt = (el: ElementTable, style: Style, typed: string, columns: number, sent?: string, paste?: DrawPaste): RenderElement => {
   const { Box, Text } = el
+  const { time, below } = placeTime(style, sent)
   const pastes: string[] = []
   const text = typed.replace(PASTE, (_, _id, body: string) => `\0${pastes.push(body) - 1}\0`).replace(/^\n+|\n+$/g, '')
   const own = (line: string) => paste && /^\0\d+\0$/.test(line) ? pastes[Number(line.slice(1, -1))]! : undefined
@@ -4538,7 +4659,7 @@ export const renderUserPrompt = (el: ElementTable, style: Style, typed: string, 
   const hebrew = lines.some(l => l?.base === 'R')
   const rtl = hebrew && !mirrored(style)
   const body = (
-    <Box flexDirection="column" {...(rtl ? { alignItems: 'flex-end' as const } : {})}>
+    <Box flexDirection="column" {...(linesEnd(style, hebrew, rtl) ? { alignItems: 'flex-end' as const } : {})}>
       {rows.map((line, i) => {
         const pasted = own(line)
         if (pasted !== undefined) return paste!(pasted, `paste${i}`)
@@ -4549,9 +4670,9 @@ export const renderUserPrompt = (el: ElementTable, style: Style, typed: string, 
   )
   const stamp = time === undefined ? null : <Box flexShrink={0}><Text color={t.codeComment}>{rtl ? ` ${time}` : `${time} `}</Text></Box>
   const content = stamp === null ? body : <Box flexDirection="row">{rtl ? body : stamp}{rtl ? stamp : body}</Box>
-  if (isChatPrompt(style)) return chatPrompt(el, style, content, chatSize(style, hebrew, marked.map(inlineText), columns, time, rows.some(line => own(line) !== undefined)))
+  if (isChatPrompt(style)) return chatPrompt(el, style, content, chatSize(style, hebrew, marked.map(inlineText), columns, time, rows.some(line => own(line) !== undefined)), below)
   if (style.promptStyle === 'wide') {
-    return <Box borderStyle="round" borderColor={t.accent} paddingX={1} alignSelf={rtl ? 'flex-end' : 'flex-start'} width="100%">{content}</Box>
+    return <Box borderStyle="round" borderColor={t.accent} paddingX={1} justifyContent={rtl ? 'flex-end' : 'flex-start'} width="100%">{content}</Box>
   }
   // local: promptStyle framed. Riquadro squadrato verde (bordo di Box) con Clawd a cavallo del bordo alto:
   // la riga alta sulla riga del bordo, quella bassa sulla prima riga di testo (riquadro di una riga = 3 righe).
@@ -4581,7 +4702,7 @@ const replyLook = (style: Style): ReplyLook => {
   return look === 'solid' && replyFill(style.theme, style.background) === undefined ? 'framed' : look
 }
 
-const fillOf = (style: Style): string | undefined => {
+export const fillOf = (style: Style): string | undefined => {
   const look = replyLook(style)
   return look === 'framed' || look === 'off' ? undefined : replyFill(style.theme, style.background)
 }

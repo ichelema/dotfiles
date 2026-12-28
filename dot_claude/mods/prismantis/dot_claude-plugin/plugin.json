@@ -1,6 +1,6 @@
 {
   "name": "prismantis",
-  "version": "0.54.0",
+  "version": "0.58.0",
   "description": "Colorful, themeable rendering for Claude Code replies: tables, headings, code, numbers, paths and links.",
   "author": {
     "name": "Nahum Litvin",
@@ -46,7 +46,7 @@
     "theme": {
       "type": "string",
       "title": "Theme",
-      "description": "Base palette, from popular MIT-licensed themes. Light variants: catppuccin-latte, gruvbox-light, rose-pine-dawn, github-light, solarized-light. mono uses bold and dim only. random picks a dark color preset each time the mod loads (session start or reload).",
+      "description": "Base palette, from popular MIT-licensed themes. Light variants: catppuccin-latte, gruvbox-light, rose-pine-dawn, github-light, solarized-light, bailu-light. mono uses bold and dim only. random picks a dark color preset each time the mod loads (session start or reload).",
       "default": "catppuccin-mocha",
       "options": [
         "catppuccin-mocha",
@@ -67,8 +67,38 @@
         "neon",
         "kanagawa-wave",
         "morning-haze",
+        "bailu-light",
         "mono",
         "random"
+      ]
+    },
+    "themeLight": {
+      "type": "string",
+      "title": "Theme while macOS is light",
+      "description": "The theme to draw while macOS is in light mode, such as catppuccin-latte; theme is then the one for dark mode. A running session follows a switch by itself, once macOS has saved the setting, which takes up to about 10 seconds. On a computer with managed settings, or with a Team or Enterprise account, it follows when you send a prompt. While this is on, prismantis reads macOS's preferences file when it changes and when you send a prompt. It follows the system setting, not a light or dark setting of the terminal itself. On Linux and Windows theme always draws. off draws theme in both.",
+      "default": "off",
+      "options": [
+        "off",
+        "catppuccin-mocha",
+        "catppuccin-latte",
+        "dracula",
+        "nord",
+        "tokyo-night",
+        "gruvbox-dark",
+        "gruvbox-light",
+        "rose-pine",
+        "rose-pine-dawn",
+        "everforest",
+        "github-dark",
+        "github-light",
+        "one-dark",
+        "solarized-dark",
+        "solarized-light",
+        "neon",
+        "kanagawa-wave",
+        "morning-haze",
+        "bailu-light",
+        "mono"
       ]
     },
     "desktopColors": {
@@ -79,6 +109,18 @@
       "options": [
         "off",
         "match"
+      ]
+    },
+    "backdrop": {
+      "type": "string",
+      "title": "Desktop app backdrop",
+      "description": "Draws a ground in the theme's colors behind the conversation in the Claude Code desktop and mobile apps: still is a gradient, grid a slowly moving grid, glow two drifting lights. Motion stops under Reduce Motion. Needs Claude Code 2.1.325 or later; the terminal and VS Code draw none. It replaces any other mod's desktop theme. off leaves the app as it is.",
+      "default": "off",
+      "options": [
+        "off",
+        "still",
+        "grid",
+        "glow"
       ]
     },
     "headingStyle": {
@@ -210,6 +252,13 @@
       "default": "fit",
       "options": ["fit", "full"]
     },
+    "promptTextAlign": {
+      "type": "string",
+      "title": "Your prompt text side",
+      "description": "Which side each line of your prompt lines up on inside a bubble prompt. left: every line starts at the left edge, as Claude Code writes it. right: every line ends at the right edge, so a short line under a long one sits against the side the prompt is on; a line too long for the bubble wraps from the left as before. Hebrew and other right-to-left prompts always line up on the right. The other prompt styles ignore it.",
+      "default": "left",
+      "options": ["left", "right"]
+    },
     "replyStyle": {
       "type": "string",
       "title": "Claude's reply style",
@@ -238,12 +287,26 @@
       "default": "off",
       "options": ["off", "24h", "12h"]
     },
+    "clockPosition": {
+      "type": "string",
+      "title": "Prompt time position",
+      "description": "Where a bubble prompt shows the time you sent it. inside: in the bubble, before your text. below: under the bubble on the side it sits on, like a chat app, so your text gets the whole bubble. Needs clock on. The other prompt styles ignore it.",
+      "default": "inside",
+      "options": ["inside", "below"]
+    },
     "toolStyle": {
       "type": "string",
       "title": "Tool row style",
       "description": "How tool rows (Ran, Read, Edited) sit next to Claude's sentences. chat: tool rows dimmed on the right, Claude on the left. tree-dim: tucked under the sentence with ⎿ and dimmed. tree-bold: tree-dim plus one-line sentences in bold. classic: the original look. folded: one line per call on the left, the tool name colored by kind, and a group drawn as one node with counts per kind (Read 3 · Search 2). A failed call draws in red, and every tool result stays folded until you click it. hide: no tool rows at all, neither the call nor its result, errors and diffs included; ctrl+o still shows them.",
       "default": "chat",
       "options": ["chat", "tree-dim", "tree-bold", "classic", "folded", "hide"]
+    },
+    "thinkingStyle": {
+      "type": "string",
+      "title": "Thinking display",
+      "description": "How Claude's thinking draws alongside tool groups. native (the default): leave thinking to Claude Code's built-in display. summary: one dimmed italic line (∴ first sentence · Thought for Ns) that expands on click. full: expanded thinking text that collapses on click. Needs toolRows on.",
+      "default": "native",
+      "options": ["native", "summary", "full"]
     },
     "runningDot": {
       "type": "string",
@@ -313,6 +376,7 @@
         "windows-terminal",
         "gnome",
         "konsole",
+        "orca",
         "off"
       ]
     },
@@ -606,14 +670,21 @@
     "pieStyle": {
       "type": "string",
       "title": "Pie style",
-      "description": "How mermaid pie charts draw. round: a circle with a legend, a smooth picture in kitty and Ghostty (not under tmux) and text elsewhere, falling back to bars in ascii mode, with more slices than the theme has distinct colors (mono always) or in a narrow terminal. bars: one bar per slice, largest first, with its share.",
+      "description": "How mermaid pie charts draw. round: a circle with a legend, a smooth picture in kitty, Ghostty and Orca (not under tmux) and text elsewhere, falling back to bars in ascii mode, with more slices than the theme has distinct colors (mono always) or in a narrow terminal. bars: one bar per slice, largest first, with its share.",
       "default": "round",
       "options": ["round", "bars"]
+    },
+    "flowStyle": {
+      "type": "string",
+      "title": "Flowchart style in the desktop app",
+      "description": "How a mermaid flowchart of three or more steps in one straight line draws in the Claude Code desktop app. boxes: boxes and arrows in text, as in the terminal. cards: one tinted panel per subgraph with its title and a row per step. outline: the same panels with a border and no tint. A flowchart that branches, joins or loops keeps its boxes, and so do the terminal and VS Code.",
+      "default": "boxes",
+      "options": ["boxes", "cards", "outline"]
     },
     "imageSize": {
       "type": "string",
       "title": "Image size",
-      "description": "The tallest a Markdown image on a line of its own draws in kitty and Ghostty, never wider than the terminal. small: 20 rows. medium: 40 rows. large: 60 rows.",
+      "description": "The tallest a Markdown image on a line of its own draws in kitty, Ghostty, Orca and iTerm2 3.5 or later in fullscreen, never wider than the terminal. small: 20 rows. medium: 40 rows. large: 60 rows.",
       "default": "small",
       "options": ["small", "medium", "large"]
     },
@@ -661,6 +732,12 @@
       "description": "Put a ⧉ copy under each of your prompts that copies it as you typed it, pasted text included. Needs copyButtons on.",
       "default": false
     },
+    "diagramOpen": {
+      "type": "boolean",
+      "title": "Open diagrams in the browser",
+      "description": "Put a ⤢ open button on mermaid diagrams, also on ones too wide to draw, that opens the whole diagram as a page in your default browser. In a local macOS terminal only, with Claude Code 2.1.333 or later. A press writes the page to $TMPDIR and runs /usr/bin/open. Needs copyButtons on.",
+      "default": false
+    },
     "keyPointHint": {
       "type": "boolean",
       "title": "Key point hint",
@@ -683,7 +760,7 @@
     "latex": {
       "type": "boolean",
       "title": "LaTeX math",
-      "description": "Draw $$ and ```math formulas as typeset images in kitty and Ghostty (not under tmux) with RaTeX's renderer, installed as ratex-render on your PATH. Off runs nothing. Formulas that can't be drawn stay as text.",
+      "description": "Draw $$ and ```math formulas as typeset images in kitty, Ghostty, Orca and iTerm2 3.5 or later in fullscreen (not under tmux) with RaTeX's renderer, installed as ratex-render on your PATH. Off runs nothing. Formulas that can't be drawn stay as text.",
       "default": false
     },
     "slackTeams": {
@@ -695,7 +772,7 @@
     "namedFileLinks": {
       "type": "boolean",
       "title": "Named links to your own files",
-      "description": "Draw a file:// link to a file under your home folder as its name alone, like [the draft](file:///Users/me/drafts/x.txt), and keep it clickable. Off, a file link whose name is not its own path shows its target next to the name. Links outside home, ones with .. in the path, ones whose text is itself a path, launchers and terminals that draw no hyperlinks always show the target.",
+      "description": "Draw a file:// link to a file under your home folder or the session's project folder as its name alone, like [the draft](file:///Users/me/drafts/x.txt), and keep it clickable. Off, a file link whose name is not its own path shows its target next to the name. Links outside both folders, ones with .. in the path, ones whose text is itself a path, launchers and terminals that draw no hyperlinks always show the target.",
       "default": false
     }
   }

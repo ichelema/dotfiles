@@ -25,6 +25,7 @@ declare module 'claude-code' {
       foundPaths: string[]
       awaiting: { key: string; at: number }[]
       blink: boolean
+      thinkingRev: number
       drawn: StateFamily<number>
       // local: toolStyle folded. Se il risultato di una chiamata di tool è aperto (un valore per chiamata).
       resultOpen: StateFamily<boolean>

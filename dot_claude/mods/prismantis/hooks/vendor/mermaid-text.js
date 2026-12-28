@@ -29,20 +29,20 @@ function parseFlowchart(lines) {
     linkStyles: /* @__PURE__ */ new Map()
   }, subgraphStack = [];
   for (let i = 1; i < lines.length; i++) {
-    let line = lines[i], classDefMatch = line.match(/^classDef\s+(\w+)\s+(.+)$/);
+    let line = lines[i], classDefMatch = line.match(/^classDef\s+((?:\w|[^\x00-\x7F\s])+)\s+(.+)$/);
     if (classDefMatch) {
       let name = classDefMatch[1], propsStr = classDefMatch[2], props = parseStyleProps(propsStr);
       graph.classDefs.set(name, props);
       continue;
     }
-    let classAssignMatch = line.match(/^class\s+([\w,-]+)\s+(\w+)$/);
+    let classAssignMatch = line.match(/^class\s+((?:[\w,-]|[^\x00-\x7F\s])+)\s+((?:\w|[^\x00-\x7F\s])+)$/);
     if (classAssignMatch) {
       let nodeIds = classAssignMatch[1].split(",").map((s) => s.trim()), className = classAssignMatch[2];
       for (let id of nodeIds)
         graph.classAssignments.set(id, className);
       continue;
     }
-    let styleMatch = line.match(/^style\s+([\w,-]+)\s+(.+)$/);
+    let styleMatch = line.match(/^style\s+((?:[\w,-]|[^\x00-\x7F\s])+)\s+(.+)$/);
     if (styleMatch) {
       let nodeIds = styleMatch[1].split(",").map((s) => s.trim()), props = parseStyleProps(styleMatch[2]);
       for (let id of nodeIds)
@@ -68,7 +68,7 @@ function parseFlowchart(lines) {
     }
     let subgraphMatch = line.match(/^subgraph\s+(.+)$/);
     if (subgraphMatch) {
-      let rest = subgraphMatch[1].trim(), bracketMatch = rest.match(/^([\w-]+)\s*\[(.+)\]$/), id, label;
+      let rest = subgraphMatch[1].trim(), bracketMatch = rest.match(/^((?:[\w-]|[^\x00-\x7F\s])+)\s*\[(.+)\]$/), id, label;
       bracketMatch ? (id = bracketMatch[1], label = normalizeBrTags(bracketMatch[2])) : (label = normalizeBrTags(rest), id = rest.replace(/\s+/g, "_").replace(/[^\w]/g, ""));
       let sg = { id, label, nodeIds: [], children: [] };
       subgraphStack.push(sg);
@@ -178,36 +178,36 @@ function parseStyleProps(propsStr) {
 }
 var ARROW_REGEX = /^(<)?(-->|-.->|==>|---|-\.-|===)(?:\|([^|]*)\|)?/, TEXT_ARROW_REGEX = /^(<)?(--|-\.|==)\s*(.+?)\s*(-->|---|\.\->|-\.\-|==>|===)/, NODE_PATTERNS = [
   // Triple delimiters (must be first)
-  { regex: /^((?:\w|-(?![-.>]))+)\(\(\((.+?)\)\)\)/, shape: "doublecircle" },
+  { regex: /^((?:\w|[^\x00-\x7F\s]|-(?![-.>]))+)\(\(\((.+?)\)\)\)/, shape: "doublecircle" },
   // A(((text)))
   // Double delimiters with mixed brackets
-  { regex: /^((?:\w|-(?![-.>]))+)\(\[(.+?)\]\)/, shape: "stadium" },
+  { regex: /^((?:\w|[^\x00-\x7F\s]|-(?![-.>]))+)\(\[(.+?)\]\)/, shape: "stadium" },
   // A([text])
-  { regex: /^((?:\w|-(?![-.>]))+)\(\((.+?)\)\)/, shape: "circle" },
+  { regex: /^((?:\w|[^\x00-\x7F\s]|-(?![-.>]))+)\(\((.+?)\)\)/, shape: "circle" },
   // A((text))
-  { regex: /^((?:\w|-(?![-.>]))+)\[\[(.+?)\]\]/, shape: "subroutine" },
+  { regex: /^((?:\w|[^\x00-\x7F\s]|-(?![-.>]))+)\[\[(.+?)\]\]/, shape: "subroutine" },
   // A[[text]]
-  { regex: /^((?:\w|-(?![-.>]))+)\[\((.+?)\)\]/, shape: "cylinder" },
+  { regex: /^((?:\w|[^\x00-\x7F\s]|-(?![-.>]))+)\[\((.+?)\)\]/, shape: "cylinder" },
   // A[(text)]
   // Trapezoid variants — must come before plain [text]
-  { regex: /^((?:\w|-(?![-.>]))+)\[\/(.+?)\\\]/, shape: "trapezoid" },
+  { regex: /^((?:\w|[^\x00-\x7F\s]|-(?![-.>]))+)\[\/(.+?)\\\]/, shape: "trapezoid" },
   // A[/text\]
-  { regex: /^((?:\w|-(?![-.>]))+)\[\\(.+?)\/\]/, shape: "trapezoid-alt" },
+  { regex: /^((?:\w|[^\x00-\x7F\s]|-(?![-.>]))+)\[\\(.+?)\/\]/, shape: "trapezoid-alt" },
   // A[\text/]
   // Asymmetric flag shape
-  { regex: /^((?:\w|-(?![-.>]))+)>(.+?)\]/, shape: "asymmetric" },
+  { regex: /^((?:\w|[^\x00-\x7F\s]|-(?![-.>]))+)>(.+?)\]/, shape: "asymmetric" },
   // A>text]
   // Double curly braces (hexagon) — must come before single {text}
-  { regex: /^((?:\w|-(?![-.>]))+)\{\{(.+?)\}\}/, shape: "hexagon" },
+  { regex: /^((?:\w|[^\x00-\x7F\s]|-(?![-.>]))+)\{\{(.+?)\}\}/, shape: "hexagon" },
   // A{{text}}
   // Single-char delimiters (last — most common, least specific)
-  { regex: /^((?:\w|-(?![-.>]))+)\[(.+?)\]/, shape: "rectangle" },
+  { regex: /^((?:\w|[^\x00-\x7F\s]|-(?![-.>]))+)\[(.+?)\]/, shape: "rectangle" },
   // A[text]
-  { regex: /^((?:\w|-(?![-.>]))+)\((.+?)\)/, shape: "rounded" },
+  { regex: /^((?:\w|[^\x00-\x7F\s]|-(?![-.>]))+)\((.+?)\)/, shape: "rounded" },
   // A(text)
-  { regex: /^((?:\w|-(?![-.>]))+)\{(.+?)\}/, shape: "diamond" }
+  { regex: /^((?:\w|[^\x00-\x7F\s]|-(?![-.>]))+)\{(.+?)\}/, shape: "diamond" }
   // A{text}
-], BARE_NODE_REGEX = /^((?:\w|-(?![-.>]))+)/, CLASS_SHORTHAND_REGEX = /^:::([\w][\w-]*)/;
+], BARE_NODE_REGEX = /^((?:\w|[^\x00-\x7F\s]|-(?![-.>]))+)/, CLASS_SHORTHAND_REGEX = /^:::((?:\w|[^\x00-\x7F\s])(?:[\w-]|[^\x00-\x7F\s])*)/;
 function parseEdgeLine(line, graph, subgraphStack) {
   let remaining = line.trim(), firstGroup = consumeNodeGroup(remaining, graph, subgraphStack);
   if (!firstGroup || firstGroup.ids.length === 0) return;
@@ -3213,13 +3213,13 @@ function renderVertical(chart, ch, colorMode, theme) {
     for (let bIdx = 0; bIdx < barEntries.length; bIdx++) {
       let entry = barEntries[bIdx], hexColor = seriesColors[entry.globalIdx];
       for (let i = 0; i < entry.data.length; i++) {
-        let bx = bandCenter(i) - Math.floor(groupW / 2) + bIdx * (singleBarW + 1), exact = level(entry.data[i]), value = exact < base ? Math.ceil(exact * 2 - 1e-9) / 2 : Math.floor(exact * 2 + 1e-9) / 2, from = Math.max(0, Math.min(base, value)), to = Math.min(plotH, Math.max(base, value));
+        let bx = bandCenter(i) - Math.floor(groupW / 2) + bIdx * (singleBarW + 1), exact = level(entry.data[i]), step2 = ch === ASC || exact < base ? 2 : 8, value = exact < base ? Math.ceil(exact * 2 - 1e-9) / 2 : Math.floor(exact * step2 + 1e-9) / step2, from = Math.max(0, Math.min(base, value)), to = Math.min(plotH, Math.max(base, value));
         for (let row = -1; row < plotH; row++) {
-          let low = from <= row + 0.5 + 1e-9 && to >= row + 1 - 1e-9, high = from <= row + 1 + 1e-9 && to >= row + 1.5 - 1e-9, glyph = ch === ASC ? (value < base ? high : low) && ch.bar : low && high ? ch.bar : low ? "\u2584" : high && "\u2580";
-          if (!glyph) continue;
+          let low = from <= row + 0.5 + 1e-9 && to >= row + 1 - 1e-9, high = from <= row + 1 + 1e-9 && to >= row + 1.5 - 1e-9, glyph = ch === ASC ? (value < base ? high : low) && ch.bar : low && high ? ch.bar : low ? "\u2584" : high && "\u2580", part = step2 === 8 && value > base ? Math.round((value - row - 0.5) * 8) : 8, drawn = part > 0 && part < 8 && row >= from - 0.5 - 1e-9 ? " \u2581\u2582\u2583\u2584\u2585\u2586\u2587"[part] : glyph;
+          if (!drawn) continue;
           let displayRow = plotTop + (plotH - 1 - row);
           for (let c = bx; c < bx + singleBarW; c++)
-            set(canvas, roles, displayRow, c, glyph, "arrow", hexColors, hexColor);
+            set(canvas, roles, displayRow, c, drawn, "arrow", hexColors, hexColor);
         }
       }
     }
@@ -3300,7 +3300,7 @@ function drawStaircaseLine(canvas, roles, data, bandCenter, valueToRow, plotTop,
     row: valueToRow(v)
   })), drawAt = (col, row, char) => {
     let displayRow = plotTop + (plotH - 1 - row);
-    displayRow >= 0 && col >= plotLeft && col < plotLeft + plotTotalW && ![ch.bar, "\u2580", "\u2584"].includes(get(canvas, displayRow, col)) && set(canvas, roles, displayRow, col, char, "arrow", hexCanvas, hexColor);
+    displayRow >= 0 && col >= plotLeft && col < plotLeft + plotTotalW && !(ch.bar + "\u2580\u2581\u2582\u2583\u2584\u2585\u2586\u2587").includes(get(canvas, displayRow, col)) && set(canvas, roles, displayRow, col, char, "arrow", hexCanvas, hexColor);
   };
   if (points.length === 1) {
     drawAt(points[0].col, points[0].row, ch.hLine);

@@ -232,7 +232,11 @@ export const clipboardCommand = (backend: ClipboardBackend, html: string, text: 
     ? { ...osascript(MAC_TABLE_COPY, JSON.stringify({ html, text })), failure: 'macOS clipboard helper failed' }
     : { stdin: JSON.stringify({ html, text }), argv: ['copyq', 'eval', LINUX_TABLE_COPY, '-'], failure: 'CopyQ failed; install and start CopyQ in the graphical session' }
 
+export const CLIPBOARD_COUNT = { stdin: "ObjC.import('AppKit')\nNumber($.NSPasteboard.generalPasteboard.changeCount)", argv: ['/usr/bin/osascript', '-l', 'JavaScript'] }
+
 export const drawsImages = (backend: ClipboardBackend | null): boolean => backend === 'macos' || backend === 'windows'
+
+export const opensPages = (backend: ClipboardBackend | null): boolean => backend === 'macos'
 
 const rgbOf = (color: string | undefined, fallback: number[]): number[] => {
   const hex = color === undefined ? '' : longHex(ratexColor(color))
@@ -271,7 +275,7 @@ const readable = (foreground: number[], background: number[]): number[] =>
 const dimmed = (foreground: number[], background: number[]): number[] => foreground.map((v, i) => Math.round((v + background[i]!) / 2))
 
 const inkOf = (look: Exclude<Ink, string | undefined>, background: number[], foreground: number[], art: boolean): number[] => {
-  const rgb = rgbOf(look.color, [])
+  const rgb = rgbOf(look.color && ratexColor(look.color, true), [])
   if (rgb.length) return art ? rgb : readable(rgb, background)
   return look.dim ? dimmed(foreground, background) : []
 }
@@ -289,10 +293,10 @@ export const artColors = (style: Style): ArtColors => ({ foreground: style.theme
 
 export type ArtPicture = { lines: ReturnType<typeof imageLines>; columns: number; foreground: number[]; background: number[] }
 
-export const artPicture = (text: string, colors: ArtColors, hues?: Ink[][]): ArtPicture => {
+export const artPicture = (text: string, colors: ArtColors, hues?: Ink[][], asThemed = false): ArtPicture => {
   const background = rgbOf(colors.background, rgbOf(colors.themeBackground, [255, 255, 255]))
   const foreground = readable(rgbOf(colors.foreground, [0, 0, 0]), background)
-  const lines = imageLines(text, (row, cell, glyph) => faceOf(hues?.[row]?.[cell], background, foreground, /^[─-╿·]$/.test(glyph)))
+  const lines = imageLines(text, (row, cell, glyph) => faceOf(hues?.[row]?.[cell], background, foreground, asThemed || /^[─-╿·]$/.test(glyph)))
   return { lines, columns: Math.max(0, ...text.split('\n').map(width)), foreground, background }
 }
 
