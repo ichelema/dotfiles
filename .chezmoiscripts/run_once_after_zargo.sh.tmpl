@@ -1,0 +1,17 @@
+{{- if eq .chezmoi.os "linux" -}}
+#!/usr/bin/env bash
+# Concede a Zellij i permessi della sidebar zargo (ichelema/zargo).
+# run_once: gira una volta per macchina e di nuovo quando questo file cambia.
+# Wasm, CLI, alias, layout e blocco della shell sono già in chezmoi: `setup` li trova e scrive solo i permessi.
+set -euo pipefail
+zargo="$HOME/.local/bin/zargo"
+if ! command -v zellij >/dev/null 2>&1; then
+  echo "SALTATO: zellij non trovato, installalo e rilancia chezmoi apply" >&2
+  exit 0
+fi
+if [ ! -x "$zargo" ]; then
+  echo "SALTATO: $zargo manca (chiave age non copiata?)" >&2
+  exit 0
+fi
+"$zargo" setup zellij -y
+{{- end }}

@@ -364,24 +364,24 @@ _lnav_run() {  # $1 = prefisso ("command" o "sudo"), resto = argomenti di lnav
 lnav()  { _lnav_run command "$@" }
 slnav() { _lnav_run sudo "$@" }  # log leggibili solo da root
 
-# >>> zj-radar shell marks >>>
-# Managed by `zj-radar setup shell`: OSC 133 prompt marks, so Zellij sees each
-# command's exit code. Remove with `zj-radar setup shell zsh --uninstall`.
+# >>> zargo shell marks >>>
+# Managed by `zargo setup shell`: OSC 133 prompt marks, so Zellij sees each
+# command's exit code. Remove with `zargo setup shell zsh --uninstall`.
 if [[ -n "${ZELLIJ_PANE_ID:-}" ]]; then
-  : ${__zj_radar_ran=}
-  __zj_radar_preexec() {
-    __zj_radar_ran=1
+  : ${__zargo_ran=}
+  __zargo_preexec() {
+    __zargo_ran=1
     printf '\e]133;C;cmdline=%s\a' "${(qqqq)1}"
   }
-  __zj_radar_precmd() {
+  __zargo_precmd() {
     local s=$?
-    [[ -n $__zj_radar_ran ]] && printf '\e]133;D;%s\a' "$s"
-    __zj_radar_ran=
+    [[ -n $__zargo_ran ]] && printf '\e]133;D;%s\a' "$s"
+    __zargo_ran=
     printf '\e]133;A\a'
     return $s
   }
   autoload -Uz add-zsh-hook
-  add-zsh-hook preexec __zj_radar_preexec
-  add-zsh-hook precmd __zj_radar_precmd
+  add-zsh-hook preexec __zargo_preexec
+  add-zsh-hook precmd __zargo_precmd
 fi
-# <<< zj-radar shell marks <<<
+# <<< zargo shell marks <<<

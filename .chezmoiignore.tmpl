@@ -80,8 +80,8 @@ CLAUDE.md
 # zeshij: binario e man page solo Linux (x86_64)
 .local/bin/zeshij
 .local/share/man/man1/zeshij.1
-# zj-radar: CLI v0.13.0 della release di ichelema/zj-radar (musl statica), solo Linux x86_64
-.local/bin/zj-radar
+# zargo: CLI compilata da ichelema/zargo, solo Linux x86_64
+.local/bin/zargo
 .config/zsh/functions/spf
 # superfile: config in ~/.config/superfile, solo Linux
 .config/superfile
@@ -147,6 +147,9 @@ CLAUDE.md
 {{- end }}
 {{- if not (stat (joinPath .chezmoi.homeDir ".config/chezmoi/key.txt")) }}
 # segreti cifrati age: saltati finche' la chiave non e' copiata su questa macchina
+# (zargo: repository privato, qui wasm e CLI sono cifrati)
+.config/zellij/plugins/zargo.wasm
+.local/bin/zargo
 .litellm/master-key.txt
 .config/zsh/api-keys.zsh
 # wezterm: IP del VPS e utente SSH; senza il file wezterm.lua parte senza connessioni SSH

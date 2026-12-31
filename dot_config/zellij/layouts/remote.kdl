@@ -1,4 +1,4 @@
-// Layout per la VPS quando ci si connette dal PC: nessuna colonna zj-radar visibile,
+// Layout per la VPS quando ci si connette dal PC: nessuna colonna zargo visibile,
 // per non avere due sidebar annidate. La rail resta caricata come pane floating
 // nascosto in ogni tab, così continua a pubblicare i file di presenza che lo
 // script mirror copia sul PC (lì la sessione compare come peer "vps/<nome>").
@@ -7,7 +7,7 @@ layout {
         children
         floating_panes {
             pane borderless=true {
-                plugin location="radar"
+                plugin location="zargo"
             }
         }
     }
@@ -15,7 +15,7 @@ layout {
         pane focus=true
         floating_panes {
             pane borderless=true {
-                plugin location="radar"
+                plugin location="zargo"
             }
         }
     }

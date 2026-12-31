@@ -139,14 +139,15 @@ keybinds clear-defaults=true {
         bind "right" { MoveTab "right"; }
     }
 {{- if ne .chezmoi.os "windows" }}
-    // zj-radar: Alt+. → a → ←/→ tab che ti aspettano, ↑/↓ sessioni (uso "tmux", libero).
-    // Resta nel modo per premere più volte: session-* cambia ~1s dopo l'ultimo tasto
+    // zargo: Alt+. → a → ←/→ tab che ti aspettano, ↑/↓ sessioni (uso "tmux", libero).
+    // Resta nel modo per premere più volte: session-* cambia ~1s dopo l'ultimo tasto.
+    // MessagePlugin senza nome: con il nome aprirebbe una rail nuova nelle sessioni che non l'hanno
     tmux {
-        bind "right" { MessagePlugin "radar" { name "zj_radar.cmd.v1"; payload "attention-next"; }; }
-        bind "left" { MessagePlugin "radar" { name "zj_radar.cmd.v1"; payload "attention-prev"; }; }
-        bind "up" { MessagePlugin "radar" { name "zj_radar.cmd.v1"; payload "session-next"; }; }
-        bind "down" { MessagePlugin "radar" { name "zj_radar.cmd.v1"; payload "session-prev"; }; }
-        bind "b" { MessagePlugin "radar" { name "zj_radar.cmd.v1"; payload "sidebar-toggle"; }; }
+        bind "right" { MessagePlugin { name "zargo.cmd.v1"; payload "attention-next"; }; }
+        bind "left" { MessagePlugin { name "zargo.cmd.v1"; payload "attention-prev"; }; }
+        bind "up" { MessagePlugin { name "zargo.cmd.v1"; payload "session-next"; }; }
+        bind "down" { MessagePlugin { name "zargo.cmd.v1"; payload "session-prev"; }; }
+        bind "b" { MessagePlugin { name "zargo.cmd.v1"; payload "sidebar-toggle"; }; }
     }
 {{- end }}
     // Workspace = sessioni: Alt+. → w
@@ -263,7 +264,7 @@ keybinds clear-defaults=true {
         bind "Alt PageDown" { PageScrollDown; }
         bind "Alt f" { ToggleFloatingPanes; }
         bind "Alt s" { LaunchOrFocusPlugin "zeshij" { floating true; move_to_focused_tab true; }; }
-        // zj-radar diretto: come Alt+. → a (frecce: tab che ti aspettano e sessioni)
+        // zargo diretto: come Alt+. → a (frecce: tab che ti aspettano e sessioni)
         bind "Alt a" { SwitchToMode "tmux"; }
     }
     shared_except "locked" "entersearch" {
@@ -296,9 +297,9 @@ plugins {
         hide_duplicates true
     }
 {{- if ne .chezmoi.os "windows" }}
-    // zj-radar: gestito da `zj-radar setup zellij` (non c'è build Windows)
-    // zj-radar: managed plugin alias begin
-    radar location="file:~/.config/zellij/plugins/zj_radar.wasm" {
+    // zargo: gestito da `zargo setup zellij` (non c'è build Windows)
+    // zargo: managed plugin alias begin
+    zargo location="file:~/.config/zellij/plugins/zargo.wasm" {
         naming "off"
         glyphs "plain"
         spinner_fps 6
@@ -308,7 +309,7 @@ plugins {
         autocompact false   // ogni sessione parte espansa, si comprime solo col click su ▾ (ICH-655)
         tab_separator true  // linea scura tra i tab, locali e dei peer (ICH-749)
     }
-    // zj-radar: managed plugin alias end
+    // zargo: managed plugin alias end
 {{- end }}
 }
 
@@ -326,7 +327,7 @@ load_plugins {
         "normal h" "split sotto (zsh)"
         "normal g" "guest ⇄ host (sessione annidata)"
 {{- if ne .chezmoi.os "windows" }}
-        "normal a" "radar"
+        "normal a" "zargo"
         "tmux right" "tab che ti aspetta, successivo"
         "tmux left" "tab che ti aspetta, precedente"
         "tmux up" "sessione successiva"
@@ -394,7 +395,7 @@ terminal {
     font_size 10
     ligatures true
     font_features "cv02" "cv05" "cv09" "cv14" "ss04" "cv16" "cv31" "cv25" "cv26" "cv32" "cv28" "ss10" "zero" "onum"
-    // sfondo e testo di kitty: senza, lo sfondo viene da text_unselected di nightfox (#29394F) e la sidebar radar è più chiara
+    // sfondo e testo di kitty: senza, lo sfondo viene da text_unselected di nightfox (#29394F) e la sidebar zargo è più chiara
     theme {
         background "#192330"
         foreground "#CDCECF"
